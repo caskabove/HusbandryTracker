@@ -1,10 +1,10 @@
 """Probe a single Tuya (Gosund) plug's raw DPS status repeatedly.
 
-Use this after running `python -m tinytuya wizard` (which logs into the Tuya IoT platform and
-prints device_id/local_key/ip for every plug on your account) to confirm which DPS key is the
-actual on/off switch before registering the plug. DPS key "1" is the on/off switch for most
-single-outlet Tuya plugs, but it's not guaranteed for every model — toggle the plug from the
-Google Home app while this is running and watch which key flips.
+Use this with a plug's device_id/local_key from your imported Key File (see CONTEXT.md: Key
+File; ADR 0064) to confirm which DPS key is the actual on/off switch before registering the plug.
+DPS key "1" is the on/off switch for most single-outlet Tuya plugs, but it's not guaranteed for
+every model — toggle the plug from the Smart Life / Tuya Smart app while this is running and
+watch which key flips.
 
 Usage:
     python tools/tuya_probe.py <device_id> <local_key> [--ip IP] [--version 3.3]

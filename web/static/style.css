@@ -1429,6 +1429,21 @@ canvas.sparkline { display: block; }
 .plugin-abilities li { margin-bottom: 0.3rem; }
 .plugin-can li::marker { content: "✓  "; color: var(--status-green); }
 .plugin-cannot li::marker { content: "✕  "; color: var(--status-red); }
+/* A manifest's serious-limit warning (ADR 0063): red-edged card at the top of the Settings page. */
+.plugin-warning { border: 2px solid var(--status-red); border-left-width: 8px; }
+.plugin-warning h2 { color: var(--status-red); }
+.plugin-warning ul { margin: 0; padding-left: 1.2rem; }
+.plugin-warning li { margin-bottom: 0.4rem; }
+.plugin-warning-flag { color: var(--status-red); font-weight: 600; font-size: 0.85rem; }
+/* A Plugin's device_import guide (ADR 0064): numbered steps, copyable commands, upload box. */
+.plugin-import-steps { margin: 0 0 0.75rem; padding-left: 1.4rem; }
+.plugin-import-steps li { margin-bottom: 0.5rem; }
+.copy-command { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 0.3rem; }
+.copy-command code {
+    flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; font-size: 0.8rem;
+    padding: 0.4rem 0.6rem; border: 1px solid var(--border); border-radius: 6px;
+}
+.plugin-import-form { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: 0 0 0.75rem 1.4rem; }
 .plugin-scan { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; margin-bottom: 0.75rem; }
 .plugin-scan-results { display: flex; flex-direction: column; gap: 0.5rem; margin-bottom: 1rem; }
 .plugin-scan-row {

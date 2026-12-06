@@ -1,0 +1,10 @@
+{# One step of a Plugin's device_import guide (admin_plugin.html; ADR 0064). `step` comes from the
+   manifest: text, optional command (with a Copy button, copyCommand in app.js), optional link. #}
+{{ step.text }}
+{% if step.link %} <a href="{{ step.link }}" target="_blank" rel="noopener">{{ step.link_label or step.link }}</a>{% endif %}
+{% if step.command %}
+<div class="copy-command">
+    <code>{{ step.command }}</code>
+    <button type="button" onclick="copyCommand(this)">Copy</button>
+</div>
+{% endif %}

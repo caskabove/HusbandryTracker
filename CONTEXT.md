@@ -210,13 +210,17 @@ The written rules (`docs/plugin-standard.md`) and schema (`schemas/plugin_manife
 A Plugin's own Admin page (`/admin/plugins/<name>`), reached from the **Settings** link on Admin's Plugins card — the one place for everything about that Plugin: How it works and what it can/can't do (from its manifest), Activate/Deactivate, its own Plugin Settings, and, for a device Plugin, a **Devices** section that scans for every reachable device (if it has `discover.py`) and lists every Known Device and registered Sensor/Plug on it for naming. Rendered entirely from the manifest; nothing on it is written per-vendor. The Plugins card itself is just a directory now — no Activate/Deactivate buttons (ADR 0061).
 
 **Plugin Setting**:
-One value of a Plugin's own configuration (e.g. `tuya_lan`'s Tuya Cloud Access ID/Secret and API Region), declared as a field in its manifest's `settings`, edited on its Plugin Settings Page, and stored in `plugin_setting` — never as a new `app_setting` column. A `secret` field is never rendered back into a page; leaving it blank keeps what's saved. Handed to the Plugin's `discover()`; distinct from Plugin Config, which is per device, not per Plugin. A setting marked `"runtime": true` is also copied by Ingest to `data/registry/settings/<name>.json` while the Plugin is Active, since its background process never reads the database (e.g. `kasa_lan`'s TP-Link login, ADR 0062).
+One value of a Plugin's own configuration (e.g. `kasa_lan`'s TP-Link login), declared as a field in its manifest's `settings`, edited on its Plugin Settings Page, and stored in `plugin_setting` — never as a new `app_setting` column. A `secret` field is never rendered back into a page; leaving it blank keeps what's saved. Handed to the Plugin's `discover()`; distinct from Plugin Config, which is per device, not per Plugin. A setting marked `"runtime": true` is also copied by Ingest to `data/registry/settings/<name>.json` while the Plugin is Active, since its background process never reads the database (e.g. `kasa_lan`'s TP-Link login, ADR 0062).
 
 **Plug Type**:
 Which device Plugin a Smart Plug belongs to, picked on the Add/Edit Plug forms: Tuya / Gosund (`tuya_lan`) or TP-Link Kasa / Tapo (`kasa_lan`). Each shows only its own registration fields. It's the Plug's `plugin` column, not a separate field. Plug Groups are Tuya-only, so a Kasa/Tapo power strip registers each outlet as its own Plug (External ID `<MAC>#<n>`) (ADR 0062).
 
+**Key File**:
+A CSV export from the Tuya QR-login tool listing every device on a user's Smart Life / Tuya Smart account with its device ID and local key. Importing it on the Tuya Plugin's Settings Page turns its plugs into Known Devices; It is the only way Tuya keys reach Husbandry Tracker; there is no Tuya developer account or cloud lookup.
+_Avoid_: Export, devices.json, Tuya credentials
+
 **Known Device**:
-A device a Plugin's discovery found that the user gave a name on its Plugin Settings Page, stored in `known_device` by (Plugin, External ID) with whatever Plugin Config the scan returned (e.g. a Tuya local key). Naming happens before, and separately from, Device Registration — it needs no Enclosure, Purpose, or Target — and the Add Sensor/Add Plug forms then offer a **Named devices** pick-list that fills in the hardware fields and Label. Once registered, the Sensor's/Plug's own Label is the name of record: renaming it from the Settings Page renames that row too, and forgetting a Known Device never touches a registered row (ADR 0061).
+A device a Plugin's discovery found (or, for Tuya, that came from an imported Key File — see Key File) that the user gave a name on its Plugin Settings Page, stored in `known_device` by (Plugin, External ID) with whatever Plugin Config the scan returned (e.g. a Tuya local key). Naming happens before, and separately from, Device Registration — it needs no Enclosure, Purpose, or Target — and the Add Sensor/Add Plug forms then offer a **Named devices** pick-list that fills in the hardware fields and Label. Once registered, the Sensor's/Plug's own Label is the name of record: renaming it from the Settings Page renames that row too, and forgetting a Known Device never touches a registered row (ADR 0061).
 _Avoid_: Discovered device (only true until the next scan), paired device
 
 **Active Plugin**:
@@ -228,9 +232,7 @@ disabled and refuse server-side if clicked anyway (skipping just the affected Se
 Refresh covers more than one, rather than failing the whole click), and sending a Plug Command
 through `web/admin_queries.py`'s `send_plug_command()` (including a Plug Group's All On/All Off,
 which fans out to it) raises instead of logging a Command nothing will ever execute. A Manual
-Plug's Command is never affected — it has no Plugin to check. Tuya Cloud Credentials
-are `tuya_lan`'s own Plugin Settings now, on its Settings Page (ADR 0061), rather than a separate
-Admin card shown only while it's Active. Activating or deactivating any Plugin now shows a green success banner
+Plug's Command is never affected — it has no Plugin to check. Activating or deactivating any Plugin now shows a green success banner
 naming what just happened (a Skill's actual file install/removal path, or a device Plugin's
 behavior change) — the one thing that used to leave both actions looking identical to any other
 page refresh.
