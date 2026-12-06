@@ -108,6 +108,10 @@ async function onDiscoverPluginClick(button, pluginName) {
     button.disabled = true;
     try {
         const response = await fetch(`/admin/plugins/${pluginName}/discover`, {method: "POST"});
+        if (response.status === 403) {  // Plugin endpoints are Admin-only (web/auth.py; ADR 0058)
+            message("Only an admin can scan for devices. Ask an admin, or type the details in.");
+            return;
+        }
         const data = await response.json();
         if (!response.ok || data.error) {
             message(data.error || "Discovery failed. Try again.");
