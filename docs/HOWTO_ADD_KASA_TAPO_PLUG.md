@@ -5,8 +5,8 @@ plug a heat mat, basking bulb, fogger, or light into so Husbandry Tracker can se
 turn it on or off, and (on some models) show how much power it's drawing.
 
 **Why pick these over Gosund/Tuya plugs:** Husbandry Tracker finds Kasa and Tapo plugs directly on
-your Wi-Fi. There's no developer account to create, and no cloud trial that runs out (see the
-Gosund how-to's [The free trial runs out](HOWTO_ADD_GOSUND_PLUG.md#the-free-trial-runs-out)).
+your Wi-Fi. There's no Key File to export and import, and nothing to redo after a reset (compare
+the [Gosund (Tuya) how-to](HOWTO_ADD_GOSUND_PLUG.md)).
 
 > **New:** support for these plugs was added before anyone had tested it on real hardware. If
 > something doesn't work, note the plug's exact model (on the label, e.g. "KP115" or "P110") and

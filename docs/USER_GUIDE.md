@@ -307,84 +307,62 @@ Plug"** form's Tracking Mode dropdown.
 
 A Plug always belongs to exactly one of those, never both, never neither.
 
-#### Getting a Gosund/Tuya plug's device ID and local key
+#### Getting your Gosund/Tuya plugs' keys: the Key File
 
 *(Kasa and Tapo plugs skip this entirely: see below.)* Unlike a Govee sensor's ID (a plain
-Bluetooth broadcast — see **Discover Devices** above), a Gosund plug's **device ID** and **local
-key** only exist in Tuya's own cloud — no scan can find them. There are two ways to get them:
+Bluetooth broadcast — see **Discover Devices** above), a Tuya plug's **device ID** and **local
+key** are kept in Tuya's cloud, so you fetch them once with a free community tool and import them
+as a **Key File**:
 
-- **Option A, no Tuya account to create:** a free community tool signs in with your Smart Life app
-  by QR code and lists each device's ID and key, which you then paste into the Add Plug form. Tuya
-  could stop it working at any time. See [How To: Add a Gosund Smart
-  Plug](HOWTO_ADD_GOSUND_PLUG.md#option-a-qr-login-tool-no-tuya-developer-account).
-- **Option B, a Tuya developer account:** a one-time link between a free Tuya developer account and
-  the account you paired the plug with in Smart Life. This turns on the **Discover Devices**
-  button, but its free plan is a trial that runs out (see below). Steps:
+1. On the **Admin** page, find the **Plugins** card and click **Settings** next to **Tuya / Gosund
+   Smart Plugs** (click **Activate** if it's Inactive).
+2. Follow the numbered steps in its **Devices** section: start the tool with the command shown
+   (needs Docker Desktop), sign in by scanning the QR code on your computer screen with the Smart
+   Life or Tuya Smart app, and export the CSV.
+3. Upload that file and click **Import Key File**. Every plug and power strip on your account
+   becomes a named device, ready to pick on the Add Plug and Add Plug Group forms. The summary says
+   what it skipped (such as Tuya sensors, which aren't read automatically yet).
+4. Remove the tool with the cleanup command, and delete the file from your Downloads folder: it
+   contains your device keys.
 
-1. Go to [iot.tuya.com](https://iot.tuya.com) and create a free account.
-2. Create a "Cloud" project there and link it to your Smart Life account (usually a QR-code scan
-   from your phone).
-3. On Husbandry Tracker's **Admin** page, find the **Plugins** card and click **Settings** next to
-   **Tuya / Gosund Smart Plugs**. Under **Settings**, paste in the **Access ID** and **Access
-   Secret** the project's page shows you, pick the matching **API Region**, and click **Save**. The
-   Access Secret is never shown again once saved.
+Re-paired or reset a plug? It got a new key: fetch and import a fresh Key File, and Husbandry
+Tracker updates the key on every Plug using that device. **Check my plugs on this network**, on
+the same page, shows which plugs are reachable and whether their keys still work.
 
-> **Heads-up: Tuya's free plan is a time-limited trial.** Getting a plug's device ID and local
-> key depends on the **IoT Core** service in your Tuya project. It's free, but only as a trial of
-> about a month. Tuya lets you extend it from **Cloud → Cloud Services → IoT Core → Extend Trial
-> Period**, but **expect to be able to renew it only once.** After that, Tuya refuses to list your
-> devices until you pay, and **Discover Devices** says "IoT Core service subscription has expired."
->
-> **What stops working, and what doesn't.** Plugs you've already added **keep working** after the
-> trial ends. Husbandry Tracker talks to them directly over your Wi-Fi with the key it already
-> saved, and never asks the cloud. What stops working is adding a *new* plug, or re-adding one you
-> removed from Smart Life and paired again, or factory-reset (that gives it a new device ID and
-> local key). Your plugs still work in the Smart Life app; Husbandry Tracker just can't get their
-> keys.
->
-> **So: while the trial is active, scan and name every plug you own,** including ones you're not
-> using yet. Go to Admin → Plugins → **Settings** next to Tuya / Gosund Smart Plugs → **Devices**,
-> click the scan button, and give each plug a name. Husbandry Tracker saves each plug's key when
-> you name it, so you can add those plugs any time later, with no cloud needed.
+See [How To: Add a Gosund (Tuya) Smart Plug](HOWTO_ADD_GOSUND_PLUG.md) for the full walkthrough,
+including pairing the plug in Smart Life first.
 
 **Tip: name your plugs and sensors in one place.** Every Plugin's Settings page (Admin → Plugins →
-**Settings**) explains what that Plugin can and can't do, and has a **Devices** section. Click its
-scan button to list every plug or sensor it can reach, and give each a name you'll recognise
-("Basking lamp", "Cool-side hide"). After that, the **Add Plug** and **Add Sensor** forms show a
-**Named devices** pick-list, and choosing one fills in all the IDs and keys for you. Renaming a
-device that's already set up renames it everywhere.
+**Settings**) explains what that Plugin can and can't do, and has a **Devices** section listing
+every named and registered device, where you can rename any of them ("Basking lamp", "Cool-side
+hide"). The **Add Plug** and **Add Sensor** forms show a **Named devices** pick-list, and choosing
+one fills in all the IDs and keys for you. Renaming a device that's already set up renames it
+everywhere.
 
-No Python, no Command Prompt. See [How To: Add a Gosund Smart Plug](HOWTO_ADD_GOSUND_PLUG.md) for
-the full walkthrough, including pairing the plug in Smart Life first — **this is the one setup step
-worth doing with an extra pair of hands the first time.**
-
-#### Smart Plug (Gosund)
+#### Smart Plug (Tuya / Gosund)
 
 **Not Google Home** — pair the plug in the **Smart Life** app (or Tuya Smart — either works), since
-Google Home has no way to hand Husbandry Tracker the credentials it needs, even though it can also
+Google Home has no way to hand Husbandry Tracker the keys it needs, even though it can also
 control the same plug.
 
 1. On the **"Add Plug"** form, set **Tracking Mode** to **Smart** and **Plug type** to **Tuya /
-   Gosund**, give it a label (e.g. "UTH",
-   "basking bulb"), and pick a **Purpose** (light/heat/cooling/etc. — free text, type whatever fits).
-2. Click **Discover Devices**, then click this plug from the list — that fills in the **device ID**
-   and **local key**, plus a best guess at **Outlet / DPS key**. If you used Option A above, paste
-   the device ID and local key in yourself instead. (Double-check the Outlet / DPS key against
-   `tools/tuya_probe.py` if unsure; see the how-to above.) Leave it as `1` unless the plug is a
-   multi-outlet power strip — see [Section 8](#8-grouping-outlets-on-a-power-strip-plug-groups) for
-   those.
+   Gosund**, and pick a **Purpose** (light/heat/cooling/etc. — free text, type whatever fits).
+2. Pick the plug in **Named devices**: that fills in its **device ID** and **local key**, and its
+   name as the label if you haven't typed one. Leave **Outlet / DPS key** as `1` unless the plug is
+   a multi-outlet power strip — see [Section 8](#8-grouping-outlets-on-a-power-strip-plug-groups)
+   for those.
 3. Leave the IP address blank unless a plug keeps failing to connect, in which case pinning its IP
    can help.
 4. Set **Belongs to** (above), and click **Create**.
 
-**Have TP-Link Kasa or Tapo plugs instead?** They don't need a Tuya account, or any developer
-account: choose **TP-Link Kasa / Tapo** as the **Plug type** on the Add Plug form, then click
+**Have TP-Link Kasa or Tapo plugs instead?** They're our recommended plugs: no Key File or account
+needed. Choose **TP-Link Kasa / Tapo** as the **Plug type** on the Add Plug form, then click
 **Discover Devices** to find them on your Wi-Fi. See [How To: Add a Kasa or Tapo
 Plug](HOWTO_ADD_KASA_TAPO_PLUG.md).
 
-**Already have a Manual Plug and just got the real Gosund hardware?** Open that Plug's **Edit**
-page, switch **Tracking Mode** to **Smart**, and the same **Discover Devices** button appears
-there too (once the Tuya Cloud credentials, above, are saved).
+**Already have a Manual Plug and just got the real Tuya hardware?** Open that Plug's **Edit**
+page, switch **Tracking Mode** to **Smart**, and pick it in **Named devices** there (after
+importing your Key File, above).
 
 #### Manual Plug
 

@@ -2,59 +2,65 @@
   "schema_version": 1,
   "name": "tuya_lan",
   "display_name": "Tuya / Gosund Smart Plugs",
-  "version": "1.2.0",
+  "version": "2.0.0",
   "kind": "device",
   "description": "Polls local Tuya/Gosund smart plugs over LAN for on/off state and telemetry (watts/volts/amps).",
-  "how_it_works": "Tuya-based smart plugs (Gosund, Treatlife, and most Smart Life brands) can be talked to directly over your home Wi-Fi once you know each plug's device ID and local key. Those two values only live in Tuya's cloud, so a scan asks Tuya's cloud (using the Access ID/Secret below) which plugs are linked to your Smart Life account. Day to day, the Plugin polls each registered Plug on your local network, never the cloud, and records its on/off state and power use. It also carries out on/off Commands you send from the Dashboard.",
+  "how_it_works": "Tuya-based smart plugs (Gosund, Treatlife, and most Smart Life brands) can be talked to directly over your home Wi-Fi once you know each plug's device ID and local key. Those two values come from a Key File: a list of your devices and their keys that a free community tool exports after you sign in with your Smart Life or Tuya Smart app. Import it below once, and again if you ever re-pair a plug. Day to day, the Plugin polls each registered Plug on your local network, never the cloud, and records its on/off state and power use. It also carries out on/off Commands you send from the Dashboard.",
   "can": [
     "Read each Plug's on/off state, plus watts/volts/amps on models that report them.",
     "Turn a Plug on or off when you click its control.",
-    "List every plug linked to your Smart Life / Tuya Smart account, so you don't have to look up IDs by hand.",
+    "Add every plug and power strip on your Smart Life / Tuya Smart account from one Key File, so you don't have to type IDs or keys.",
+    "Check which of your plugs are on your network and whether their keys still work.",
     "Keep working day to day with no internet connection, once a Plug is registered."
   ],
   "cannot": [
-    "Find plugs without the Tuya Cloud Access ID/Secret saved below.",
-    "Find or add new plugs once your Tuya project's free IoT Core trial has run out. Expect to be able to renew it only once. Plugs already added keep working.",
-    "Reach a plug on a different network, or one that's been re-paired or factory-reset since it was registered (its device ID and local key change).",
+    "Get keys without the community QR-login tool. If that tool ever stops working, plugs you've already added keep working.",
+    "Read Tuya sensors (temperature/humidity) yet. Add them as Manual Sensors.",
+    "Reach a plug on a different network, or one that's been re-paired or factory-reset since its key was imported. Import a fresh Key File to fix that.",
     "See or change the schedules saved inside the Smart Life app — those are detected from on/off history instead.",
     "Guess the right outlet number on every multi-outlet strip — check it with the plug's Probe if a toggle hits the wrong outlet."
   ],
-  "device_types": ["plug"],
+  "device_types": [
+    "plug"
+  ],
   "entry_point": "plugin.py",
   "discovery": {
-    "button_label": "Find plugs on my Tuya account",
-    "duration_hint": "a few seconds",
-    "requires_settings": ["access_id", "access_secret"]
+    "button_label": "Check my plugs on this network",
+    "duration_hint": "about 20 seconds"
   },
-  "setup_help": [
-    "Go to iot.tuya.com and create a free account.",
-    "Create a \"Cloud\" project there, then link it to your Smart Life (or Tuya Smart) account — this usually means scanning a QR code with your phone, in that app.",
-    "The project's page shows an Access ID and Access Secret — paste them in below.",
-    "Tuya's IoT Core service is a free trial of about a month (Cloud → Cloud Services → IoT Core → Extend Trial Period). Expect to be able to extend it only once. Scan and name every plug below while it's active. Each one's key is saved here, so you can still add it after the trial ends.",
-    "No developer account? The Gosund how-to (Option A) shows a QR-login tool that lists each plug's device ID and local key using your Smart Life app. Type them into the Add Plug form by hand; you don't need the settings below."
-  ],
-  "warning": {
-    "title": "Tuya plugs: you may lose the ability to add them",
-    "points": [
-      "Adding a Tuya plug needs its device ID and local key, and Tuya only hands those out through a free developer trial (IoT Core). It lasts about a month, and you can expect to renew it only once.",
-      "Once that trial and its renewal are used up, there's no Tuya-supported way to add a plug. Your plugs keep working in the Smart Life app on your phone, but Husbandry Tracker can't get the keys it needs to add them.",
-      "If you ever have to re-pair or factory-reset a plug, it gets a new device ID and local key. After the trial is gone, that plug can't be added back.",
-      "Plugs you've already added keep working, with no cloud needed. While your trial is active, scan and name every Tuya plug you own below, including spares, and write each device ID and local key down somewhere safe.",
-      "A community tool (Gosund how-to, Option A) may still get keys without the trial: it shows a QR code on your computer that you scan with the Smart Life app, and lists every plug on your account (the plugs don't need a QR code of their own). But it isn't ours, Tuya could stop it at any time, and we can't promise it will work.",
-      "Buying new plugs? Choose TP-Link Kasa or Tapo instead. Husbandry Tracker finds them on your Wi-Fi with no developer account or trial."
-    ]
-  },
-  "settings": [
-    {"key": "access_id", "label": "Access ID", "type": "text", "help": "From your Tuya IoT Cloud project."},
-    {"key": "access_secret", "label": "Access Secret", "type": "secret", "help": "Never shown again once saved."},
-    {
-      "key": "api_region", "label": "API Region", "type": "select", "default": "us",
-      "options": [
-        {"value": "us", "label": "Americas"},
-        {"value": "eu", "label": "Europe"},
-        {"value": "cn", "label": "China"},
-        {"value": "in", "label": "India"}
-      ]
-    }
-  ]
+  "device_import": {
+    "button_label": "Import Key File",
+    "accept": ".csv",
+    "steps": [
+      {
+        "text": "Install Docker Desktop and start it. (Already have it? Skip this.)",
+        "link": "https://www.docker.com/products/docker-desktop/",
+        "link_label": "Get Docker Desktop"
+      },
+      {
+        "text": "Open a Command Prompt and run this command. It starts the free tuya-local-key tool, visible only to this computer.",
+        "command": "docker run -d --name tuya-local-key -p 127.0.0.1:8000:8000 -v tuya-session:/data ghcr.io/vineetchoudhary/tuya-local-key:latest"
+      },
+      {
+        "text": "Open the tool in your browser.",
+        "link": "http://localhost:8000",
+        "link_label": "Open the tool"
+      },
+      {
+        "text": "In the Smart Life or Tuya Smart app on your phone, go to Me → Settings (gear) → Account and Security → User Code, and type that code into the tool's page."
+      },
+      {
+        "text": "The tool shows a QR code on your computer screen. In the app, tap + → Scan, point your phone at the screen, and confirm. (It may say \"Home Assistant\": that's expected, it's how the tool signs in.)"
+      },
+      {
+        "text": "When your devices are listed, click the tool's CSV export. That file is your Key File. Upload it here:"
+      },
+      {
+        "text": "Done? Click Log out on the tool's page, then remove it with this command:",
+        "command": "docker rm -f tuya-local-key && docker volume rm tuya-session",
+        "after_upload": true
+      }
+    ],
+    "after_import": "Your Key File contains your device keys: delete it from your Downloads folder, or keep it somewhere private like a password manager."
+  }
 }

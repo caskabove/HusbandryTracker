@@ -50,6 +50,7 @@ plugins/<name>/
 | `discovery` | no | `{"button_label", "duration_hint"?, "requires_settings"?}`. Include it only if you ship `discover.py`. Not allowed on a Skill. Every key in `requires_settings` must be one of your `settings`. |
 | `settings` | no | The Plugin's own settings fields (section 6), each optionally `"runtime": true`. |
 | `setup_help` | no | Ordered steps shown above the settings form, e.g. where to get an API key. |
+| `device_import` | no | `{"button_label", "accept", "steps": [{"text", "command"?, "link"?, "link_label"?, "after_upload"?}], "after_import"?}`. Guided steps and an upload box on the Settings page's Devices section, for keys or IDs the user exports from another tool. Needs `discover.py` with `parse_import()` (section 5; ADR 0064). |
 | `warning` | no | `{"title", "points": [...]}`. A serious limit a user must know before relying on the Plugin or buying devices for it, such as losing the ability to add devices. Shown as a red card at the top of the Settings page and flagged on the Admin Plugins card. Use `cannot` for ordinary limits (ADR 0063). |
 
 No other top-level fields are allowed. If you need a new one, change the schema in the same change
@@ -90,6 +91,32 @@ def registration_fields(external_id: str, plugin_config: dict | None) -> dict[st
     """Optional. Which Add Sensor/Add Plug form fields to fill in for a named device."""
     return {"mac_address": external_id}
 ```
+
+`discover` may also take a second argument, `known_devices`: every Known Device and registered
+Sensor/Plug on this Plugin, each with its decoded `plugin_config`. Use it to check devices you
+already hold keys for, as `tuya_lan` does (ADR 0064).
+
+### Importing devices from a file (optional)
+
+If keys or IDs come from a file the user exports from another tool, declare `device_import` in the
+manifest (button label, `accept` file type, numbered `steps` with optional `command` to copy and
+`link`, optional `after_import` reminder) and add to `discover.py`:
+
+```python
+def parse_import(content: bytes) -> dict:
+    """The uploaded file's bytes, parsed in memory (never stored). Raise ValueError with a
+    user-readable message if it isn't the right kind of file."""
+    return {"devices": [  # same shape as discover()'s entries, plus optional "is_strip"
+                {"external_id": "...", "suggested_name": "...", "summary": "...", "plugin_config": {...}}],
+            "skipped": [{"name": "...", "reason": "why it wasn't imported"}]}
+
+def device_of(external_id: str) -> str:
+    """Optional. The physical device an External ID belongs to, so new keys reach every outlet."""
+```
+
+Core saves each device as a Known Device: new ones under their suggested name, existing ones keep
+their name and get the new `plugin_config` merged in (a `None` value keeps what's saved). Every
+registered Sensor/Plug on the same physical device gets it too. Nothing is ever deleted.
 
 Rules:
 

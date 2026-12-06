@@ -15,7 +15,8 @@ CREATE TABLE IF NOT EXISTS app_setting (
     schedule_drift_threshold_minutes INTEGER NOT NULL DEFAULT 15, -- see CONTEXT.md: Timer Warning, ADR 0012
     ingest_scan_interval_seconds   INTEGER NOT NULL DEFAULT 5,   -- see CONTEXT.md: Ingest; ADR 0013
     -- Superseded by plugin_setting (tuya_lan's access_id/access_secret/api_region — see ADR 0061,
-    -- migration m0033). Kept only so older databases and this schema stay the same shape; unread.
+    -- migration m0033), then emptied by m0034 when the Tuya developer account was dropped (ADR 0064).
+    -- Kept only so older databases and this schema stay the same shape; unread.
     tuya_access_id                 TEXT,                         -- Tuya IoT Cloud project credentials — see ADR 0030
     tuya_access_secret             TEXT,                         -- never echoed back into any rendered page
     tuya_api_region                TEXT NOT NULL DEFAULT 'us'    -- one of: us, eu, cn, in

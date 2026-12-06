@@ -23,11 +23,11 @@ sensors and plugs, reading the dashboard, troubleshooting) are in
 - Optionally, TP-Link **Kasa** / **Tapo** smart plugs and power strips (recommended), found and
   controlled on your own Wi-Fi with no developer account (new, not yet tested on real hardware).
   See [How To: Add a Kasa or Tapo Plug](docs/HOWTO_ADD_KASA_TAPO_PLUG.md).
-- Already own Gosund or other Tuya plugs set up in the Smart Life app? Those work too: Husbandry
-  Tracker monitors them (on/off state and schedules) but doesn't switch them on or off in this
-  version. They're **not recommended for new purchases**, because each plug's local key has to be
-  fetched from Tuya's cloud first. See [How To: Add a Gosund Smart
-  Plug](docs/HOWTO_ADD_GOSUND_PLUG.md#3-get-each-plugs-device-id-and-local-key).
+- Or Gosund and other Tuya plugs and power strips set up in the Smart Life / Tuya Smart app.
+  Husbandry Tracker monitors them (on/off state and schedules) but doesn't switch them on or off in
+  this version. They need a one-time setup step: export a Key File of your plugs' keys with a free
+  community tool, then import it. See [How To: Add a Gosund (Tuya) Smart
+  Plug](docs/HOWTO_ADD_GOSUND_PLUG.md).
 
 See [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md) for the complete walkthrough.
 

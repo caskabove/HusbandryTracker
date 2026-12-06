@@ -69,6 +69,33 @@
       }
     },
     "setup_help": {"description": "Optional ordered steps shown above the settings form (e.g. where to get credentials).", "type": "array", "items": {"type": "string", "minLength": 1}},
+    "device_import": {
+      "description": "Optional. Adds devices from a file the user exports from another tool (e.g. tuya_lan's Key File, ADR 0064). Needs discover.py with parse_import(content). Rendered on the Settings page's Devices section as numbered steps (each optionally with a command to copy) and an upload box.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["button_label", "accept", "steps"],
+      "properties": {
+        "button_label": {"type": "string", "minLength": 1, "maxLength": 40},
+        "accept": {"description": "The upload box's accept attribute, e.g. \".csv\".", "type": "string", "minLength": 1},
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["text"],
+            "properties": {
+              "text": {"type": "string", "minLength": 1},
+              "command": {"description": "Shown in a code box with a Copy button.", "type": "string", "minLength": 1},
+              "link": {"type": "string", "minLength": 1},
+              "link_label": {"type": "string", "minLength": 1},
+              "after_upload": {"description": "True to show this step below the upload box (e.g. cleanup).", "type": "boolean"}
+            }
+          }
+        },
+        "after_import": {"description": "Appended to the success notice, e.g. a reminder to delete the file.", "type": "string"}
+      }
+    },
     "warning": {
       "description": "Optional. A serious limit a user must know before relying on (or buying devices for) this Plugin, e.g. losing the ability to add devices. Shown as a prominent card at the top of the Settings page, and flagged on the Admin Plugins card. Use cannot for ordinary limits. See ADR 0063.",
       "type": "object",
