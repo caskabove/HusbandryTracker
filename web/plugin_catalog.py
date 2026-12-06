@@ -49,6 +49,7 @@ class PluginInfo:
     discovery: dict | None = None
     settings: list[dict] = field(default_factory=list)
     setup_help: list[str] = field(default_factory=list)
+    warning: dict | None = None  # {"title", "points"}: see ADR 0063
     errors: list[str] = field(default_factory=list)
 
     @property
@@ -137,6 +138,7 @@ def _plugin_info(plugin_dir: Path, active: set[str]) -> PluginInfo:
         discovery=manifest.get("discovery"),
         settings=list(manifest.get("settings", [])),
         setup_help=list(manifest.get("setup_help", [])),
+        warning=manifest.get("warning"),
         errors=errors,
     )
 

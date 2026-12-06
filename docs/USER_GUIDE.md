@@ -332,13 +332,15 @@ key** only exist in Tuya's own cloud — no scan can find them. There are two wa
 > **Heads-up: Tuya's free plan is a time-limited trial.** Getting a plug's device ID and local
 > key depends on the **IoT Core** service in your Tuya project. It's free, but only as a trial of
 > about a month. Tuya lets you extend it from **Cloud → Cloud Services → IoT Core → Extend Trial
-> Period**, but only a limited number of times. After that, Tuya refuses to list your devices until
-> you pay, and **Discover Devices** says "IoT Core service subscription has expired."
+> Period**, but **expect to be able to renew it only once.** After that, Tuya refuses to list your
+> devices until you pay, and **Discover Devices** says "IoT Core service subscription has expired."
 >
 > **What stops working, and what doesn't.** Plugs you've already added **keep working** after the
 > trial ends. Husbandry Tracker talks to them directly over your Wi-Fi with the key it already
 > saved, and never asks the cloud. What stops working is adding a *new* plug, or re-adding one you
-> removed from Smart Life and paired again (that gives it a new local key).
+> removed from Smart Life and paired again, or factory-reset (that gives it a new device ID and
+> local key). Your plugs still work in the Smart Life app; Husbandry Tracker just can't get their
+> keys.
 >
 > **So: while the trial is active, scan and name every plug you own,** including ones you're not
 > using yet. Go to Admin → Plugins → **Settings** next to Tuya / Gosund Smart Plugs → **Devices**,

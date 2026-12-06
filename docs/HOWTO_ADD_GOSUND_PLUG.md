@@ -23,8 +23,9 @@ talks to it directly over your Wi-Fi and never needs Tuya's cloud again.
 
 **Keep a copy of your keys.** Write each plug's device ID and local key down somewhere safe (a
 password manager works well). If you ever reinstall Husbandry Tracker, you can type them back in
-without fetching them again. A key only changes if you remove the plug from Smart Life and pair it
-again, or factory-reset it.
+without fetching them again. A plug's device ID and key only change if you remove it from Smart
+Life and pair it again, or factory-reset it. **Avoid doing that**: once the Tuya trial is used up,
+you may not be able to add that plug back.
 
 **Contents**
 1. [What You Need](#1-what-you-need)
@@ -82,7 +83,7 @@ them. Pick one:
 | | **Option A: QR-login tool** | **Option B: Tuya developer account** |
 |---|---|---|
 | Tuya account to create | None, you sign in with your Smart Life app | A Tuya IoT developer account and Cloud project |
-| Runs out? | No trial, but it's a community tool Tuya could break | Yes, free trial of about a month, extendable a few times |
+| Runs out? | No trial, but it's a community tool Tuya could break | Yes, free trial of about a month; expect to renew it only once |
 | Filling in the Add Plug form | Copy and paste the ID and key yourself | **Discover Devices** button fills them in |
 | What you install | Docker Desktop or Python | Nothing |
 
@@ -163,21 +164,24 @@ again once you've entered it.
 > **Heads-up: Tuya's free plan is a time-limited trial.** Getting a plug's device ID and local
 > key depends on the **IoT Core** service in your Tuya project. It's free, but only as a trial of
 > about a month. Tuya lets you extend it from **Cloud → Cloud Services → IoT Core → Extend Trial
-> Period**, but only a limited number of times. After that, Tuya refuses to list your devices until
-> you pay, and **Discover Devices** says "IoT Core service subscription has expired."
+> Period**, but **expect to be able to renew it only once.** After that, Tuya refuses to list your
+> devices until you pay, and **Discover Devices** says "IoT Core service subscription has expired."
 >
 > **What stops working, and what doesn't.** Plugs you've already added **keep working** after the
 > trial ends. Husbandry Tracker talks to them directly over your Wi-Fi with the key it already
 > saved, and never asks the cloud. What stops working is adding a *new* plug, or re-adding one you
-> removed from Smart Life and paired again (that gives it a new local key).
+> removed from Smart Life and paired again, or factory-reset (that gives it a new device ID and
+> local key). Your plugs still work in the Smart Life app; Husbandry Tracker just can't get their
+> keys.
 >
 > **So: while the trial is active, scan and name every plug you own,** including ones you're not
 > using yet. Go to Admin → Plugins → **Settings** next to Tuya / Gosund Smart Plugs → **Devices**,
 > click the scan button, and give each plug a name. Husbandry Tracker saves each plug's key when
 > you name it, so you can add those plugs any time later, with no cloud needed.
 >
-> **Trial already over?** Use [Option A](#option-a-qr-login-tool-no-tuya-developer-account)
-> instead. It doesn't depend on the trial.
+> **Trial already over?** [Option A](#option-a-qr-login-tool-no-tuya-developer-account) may
+> still work, since it doesn't use the trial, but it's a community tool Tuya could stop at any
+> time. If it doesn't work for you, there's currently no other way to add new Tuya plugs.
 
 ---
 

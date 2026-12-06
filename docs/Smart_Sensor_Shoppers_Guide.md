@@ -41,12 +41,13 @@ directly:
 - **Each device needs a secret "local key", and only Tuya's cloud has it.** Nothing on your
   network gives it out, and the Smart Life app won't show it to you.
 - **Tuya's official way to get keys is a developer account with a time-limited trial.** It's free
-  for about a month and can only be extended a few times. After that, adding a new plug means
-  paying Tuya or finding another way.
+  for about a month, and you can expect to renew it only once. After that, there's no
+  Tuya-supported way to add a plug, even though it still works in the Smart Life app.
 - **The other way is a community tool that Tuya could break at any time.** It signs in with your
   Smart Life app by QR code, but it borrows Home Assistant's registration with Tuya to do it.
-- **Keys change when you re-pair.** Remove a plug from Smart Life and add it again, or factory-reset
-  it, and it gets a new key, so you have to fetch keys again.
+- **Device IDs and keys change when you re-pair.** Remove a plug from Smart Life and add it again, or factory-reset
+  it, and it gets a new device ID and key. Once the trial is used up, you may not be able to add
+  it back at all.
 
 **Already own Tuya plugs?** Keep using them. Once a plug is added, Husbandry Tracker talks to it
 directly over your Wi-Fi and never needs Tuya's cloud again. [How To: Add a Gosund Smart

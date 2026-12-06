@@ -50,6 +50,7 @@ plugins/<name>/
 | `discovery` | no | `{"button_label", "duration_hint"?, "requires_settings"?}`. Include it only if you ship `discover.py`. Not allowed on a Skill. Every key in `requires_settings` must be one of your `settings`. |
 | `settings` | no | The Plugin's own settings fields (section 6), each optionally `"runtime": true`. |
 | `setup_help` | no | Ordered steps shown above the settings form, e.g. where to get an API key. |
+| `warning` | no | `{"title", "points": [...]}`. A serious limit a user must know before relying on the Plugin or buying devices for it, such as losing the ability to add devices. Shown as a red card at the top of the Settings page and flagged on the Admin Plugins card. Use `cannot` for ordinary limits (ADR 0063). |
 
 No other top-level fields are allowed. If you need a new one, change the schema in the same change
 and say why in an ADR.

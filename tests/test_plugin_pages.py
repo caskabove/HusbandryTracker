@@ -96,6 +96,11 @@ def test_discovery_without_discover_py_is_invalid(fake_plugins_dir, active_plugi
     assert any("discover.py is missing" in e for e in plugin_catalog.get_plugin("govee_ble").errors)
 
 
+def test_warning_needs_title_and_points(fake_plugins_dir, active_plugins_path):
+    _rewrite_manifest(fake_plugins_dir / "govee_ble", warning={"title": "Careful"})
+    assert any("warning" in e for e in plugin_catalog.get_plugin("govee_ble").errors)
+
+
 def test_device_plugin_needs_device_types(fake_plugins_dir, active_plugins_path):
     _rewrite_manifest(fake_plugins_dir / "govee_ble", device_types=[])
     assert not plugin_catalog.get_plugin("govee_ble").valid
@@ -266,6 +271,22 @@ def test_admin_plugins_card_links_to_settings_instead_of_buttons(temp_db, active
     assert 'href="/admin/plugins/tuya_lan">Settings</a>' in card
     assert "Activate</button>" not in card and "Deactivate</button>" not in card
     assert "Tuya Cloud Credentials" not in html
+
+
+def test_tuya_warning_shows_at_top_of_its_page_and_on_plugins_card(temp_db, active_plugins_path):
+    """ADR 0063: the trial-runs-out warning is the first thing on tuya_lan's page, and flagged on
+    Admin's Plugins card; Plugins without a warning show nothing extra."""
+    tuya = plugin_catalog.get_plugin("tuya_lan")
+    assert tuya.valid and tuya.warning["points"]
+    html = admin_routes.admin_plugin_settings(_request("/admin/plugins/tuya_lan"), "tuya_lan").body.decode("utf-8")
+    assert 'class="admin-card plugin-warning"' in html
+    assert html.index("plugin-warning") < html.index("<h2>How it works</h2>")
+    assert "renew it only once" in html and "Kasa or Tapo" in html
+    govee = admin_routes.admin_plugin_settings(_request("/admin/plugins/govee_ble"), "govee_ble").body.decode("utf-8")
+    assert "plugin-warning" not in govee
+    card = admin_routes.admin_app(_request("/admin/app")).body.decode("utf-8")
+    assert 'href="/admin/plugins/tuya_lan#warning"' in card
+    assert card.count("plugin-warning-flag") == 1
 
 
 def test_scan_marks_named_devices(temp_db, active_plugins_path, monkeypatch):

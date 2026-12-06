@@ -68,7 +68,17 @@
         ]
       }
     },
-    "setup_help": {"description": "Optional ordered steps shown above the settings form (e.g. where to get credentials).", "type": "array", "items": {"type": "string", "minLength": 1}}
+    "setup_help": {"description": "Optional ordered steps shown above the settings form (e.g. where to get credentials).", "type": "array", "items": {"type": "string", "minLength": 1}},
+    "warning": {
+      "description": "Optional. A serious limit a user must know before relying on (or buying devices for) this Plugin, e.g. losing the ability to add devices. Shown as a prominent card at the top of the Settings page, and flagged on the Admin Plugins card. Use cannot for ordinary limits. See ADR 0063.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "points"],
+      "properties": {
+        "title": {"type": "string", "minLength": 1, "maxLength": 100},
+        "points": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}}
+      }
+    }
   },
   "allOf": [
     {

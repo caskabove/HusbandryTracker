@@ -117,7 +117,7 @@
                     <tr>
                         <td class="admin-table-primary">{{ plugin.display_name }}<br><span class="empty"><code>{{ plugin.name }}</code></span></td>
                         <td>{{ plugin.kind|capitalize }}</td>
-                        <td>{{ plugin.description }}</td>
+                        <td>{{ plugin.description }}{% if plugin.warning %}<br><a class="plugin-warning-flag" href="/admin/plugins/{{ plugin.name }}#warning">&#9888; {{ plugin.warning.title }}</a>{% endif %}</td>
                         <td>
                             {% if not plugin.valid %}<span class="plugin-status plugin-status-invalid">Invalid</span>
                             {% elif plugin.active %}<span class="plugin-status plugin-status-active">Active</span>

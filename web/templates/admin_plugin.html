@@ -74,6 +74,15 @@
         </section>
         {% endif %}
 
+        {% if plugin.warning %}
+        {# A serious limit the user must see before relying on this Plugin (ADR 0063). Placed above
+           How it works so it's read before anything else. #}
+        <section class="admin-card plugin-warning" id="warning" role="alert">
+            <h2>&#9888; {{ plugin.warning.title }}</h2>
+            <ul>{% for point in plugin.warning.points %}<li>{{ point }}</li>{% endfor %}</ul>
+        </section>
+        {% endif %}
+
         {% if plugin.how_it_works or plugin.can or plugin.cannot %}
         <section class="admin-card">
             <h2>How it works</h2>
