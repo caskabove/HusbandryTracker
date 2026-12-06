@@ -20,14 +20,14 @@ sensors and plugs, reading the dashboard, troubleshooting) are in
   Bluetooth — the closer, the more reliable).
 - Govee **H5074** or **H5102** Bluetooth temp/humidity sensors, already set up in the Govee Home
   app.
-- Optionally, Gosund smart plugs (for your lights, heat and cooling) set up through the Smart Life
-  app. Husbandry Tracker monitors them — on/off state and schedules — but does not switch
-  them on or off in this version. **Adding a plug needs a free Tuya developer account whose free
-  plan is a time-limited trial**: plugs already added keep working after it ends, but new ones
-  can't be added. See [How To: Add a Gosund Smart Plug](docs/HOWTO_ADD_GOSUND_PLUG.md#the-free-trial-runs-out).
-- Or TP-Link **Kasa** / **Tapo** smart plugs and power strips, found and controlled on your own
-  Wi-Fi with no developer account (new, not yet tested on real hardware). See [How To: Add a Kasa or
-  Tapo Plug](docs/HOWTO_ADD_KASA_TAPO_PLUG.md).
+- Optionally, TP-Link **Kasa** / **Tapo** smart plugs and power strips (recommended), found and
+  controlled on your own Wi-Fi with no developer account (new, not yet tested on real hardware).
+  See [How To: Add a Kasa or Tapo Plug](docs/HOWTO_ADD_KASA_TAPO_PLUG.md).
+- Already own Gosund or other Tuya plugs set up in the Smart Life app? Those work too: Husbandry
+  Tracker monitors them (on/off state and schedules) but doesn't switch them on or off in this
+  version. They're **not recommended for new purchases**, because each plug's local key has to be
+  fetched from Tuya's cloud first. See [How To: Add a Gosund Smart
+  Plug](docs/HOWTO_ADD_GOSUND_PLUG.md#3-get-each-plugs-device-id-and-local-key).
 
 See [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md) for the complete walkthrough.
 

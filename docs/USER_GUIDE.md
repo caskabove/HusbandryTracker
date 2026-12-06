@@ -44,8 +44,10 @@ else in this guide applies equally either way.
 - **Bluetooth turned on** on that computer.
 - **Govee sensors** (the **H5074** or **H5102** models — Husbandry Tracker understands both), one or
   more per enclosure, already set up and working in the Govee Home phone app.
-- Optionally, **Gosund smart plugs** (for your lights, heat, and cooling), set up through the
-  **Smart Life** app (not Google Home — see [Section 4.5](#45-add-a-plug) below for why).
+- Optionally, smart plugs for your lights, heat, and cooling. **TP-Link Kasa or Tapo** plugs are
+  recommended (no accounts or keys needed). **Gosund** and other Tuya plugs you already own also
+  work, set up through the **Smart Life** app (not Google Home — see [Section 4.5](#45-add-a-plug)
+  below for why), but aren't recommended for new purchases.
 
 Both of these are optional — you can run Husbandry Tracker purely as a logbook with no smart
 devices at all, hand-entering readings and care events (see [Manual Sensor](#manual-sensor) and
@@ -305,12 +307,19 @@ Plug"** form's Tracking Mode dropdown.
 
 A Plug always belongs to exactly one of those, never both, never neither.
 
-#### A one-time account-linking step for a Smart Plug
+#### Getting a Gosund/Tuya plug's device ID and local key
 
-Unlike a Govee sensor's ID (a plain Bluetooth broadcast — see **Discover Devices** above), a
-Gosund plug's **device ID** and **local key** only exist in Tuya's own cloud — no scan can find
-them. The one unavoidable step, done **once** no matter how many plugs you add afterward, is
-linking a free Tuya developer account to the same account you paired the plug with in Smart Life:
+*(Kasa and Tapo plugs skip this entirely: see below.)* Unlike a Govee sensor's ID (a plain
+Bluetooth broadcast — see **Discover Devices** above), a Gosund plug's **device ID** and **local
+key** only exist in Tuya's own cloud — no scan can find them. There are two ways to get them:
+
+- **Option A, no Tuya account to create:** a free community tool signs in with your Smart Life app
+  by QR code and lists each device's ID and key, which you then paste into the Add Plug form. Tuya
+  could stop it working at any time. See [How To: Add a Gosund Smart
+  Plug](HOWTO_ADD_GOSUND_PLUG.md#option-a-qr-login-tool-no-tuya-developer-account).
+- **Option B, a Tuya developer account:** a one-time link between a free Tuya developer account and
+  the account you paired the plug with in Smart Life. This turns on the **Discover Devices**
+  button, but its free plan is a trial that runs out (see below). Steps:
 
 1. Go to [iot.tuya.com](https://iot.tuya.com) and create a free account.
 2. Create a "Cloud" project there and link it to your Smart Life account (usually a QR-code scan
@@ -357,8 +366,9 @@ control the same plug.
    Gosund**, give it a label (e.g. "UTH",
    "basking bulb"), and pick a **Purpose** (light/heat/cooling/etc. — free text, type whatever fits).
 2. Click **Discover Devices**, then click this plug from the list — that fills in the **device ID**
-   and **local key**, plus a best guess at **Outlet / DPS key** (double-check against
-   `tools/tuya_probe.py` if unsure — see the how-to above). Leave it as `1` unless the plug is a
+   and **local key**, plus a best guess at **Outlet / DPS key**. If you used Option A above, paste
+   the device ID and local key in yourself instead. (Double-check the Outlet / DPS key against
+   `tools/tuya_probe.py` if unsure; see the how-to above.) Leave it as `1` unless the plug is a
    multi-outlet power strip — see [Section 8](#8-grouping-outlets-on-a-power-strip-plug-groups) for
    those.
 3. Leave the IP address blank unless a plug keeps failing to connect, in which case pinning its IP

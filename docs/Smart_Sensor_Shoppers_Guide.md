@@ -11,16 +11,58 @@ You'll see "Tuya" everywhere on these listings, but it's not one company selling
 1. **A device can be "Tuya-powered" and still not be Tuya-compatible in the way you'd expect.** Some brands white-label the Tuya backend but lock their device to their *own* app and account — you can't just add it inside the generic Tuya Smart app, even though the underlying tech is the same. Watch for this: if a listing has its own named app in the instructions (not "Tuya Smart" or "Smart Life"), assume you'll need to create a separate account with that brand, with its own login and password, even if it's Tuya under the hood.
 2. **Ecosystem compatibility is really about the app/account, not the radio protocol.** Two "Zigbee 3.0" devices from different brands can still fail to talk to each other if their apps/clouds don't match (see the Aqara note below).
 
-## What Husbandry Tracker already reads automatically today
+## What Husbandry Tracker reads automatically today
 
-- **Govee sensors** — supported now, automatic.
-- **Gosund plugs** (Tuya-based) — supported now, automatic.
+- **Govee sensors** (H5074, H5102): recommended. Found over Bluetooth with no accounts or keys.
+- **TP-Link Kasa and Tapo plugs**: recommended. Found on your own Wi-Fi with no accounts or keys.
+  (Support is new and not yet tested on real hardware.)
+- **Gosund and other Tuya Wi-Fi plugs**: supported **for people who already own them**, but **not
+  recommended for new purchases**. See [Why we don't recommend Tuya
+  devices](#why-we-dont-recommend-tuya-devices) below.
 
-## What's not automatic yet, but is on the roadmap
+## What's not automatic yet
 
-- **Generic Tuya-app devices** (temp/humidity sensors, other Tuya plug brands) — not read automatically yet; log them as Manual Sensors for now. This is a known, tracked gap, not forgotten — plugin support is planned, and any Tuya device you buy today will keep working as a Manual Sensor, then start updating on its own once support lands. Nothing you set up now needs to be redone later.
+- **Tuya-app temp/humidity sensors** (Wi-Fi or Zigbee): not read automatically yet; log them as
+  Manual Sensors. Automatic support is planned, but it will have the same key problem as Tuya
+  plugs (below), so we don't recommend buying them for Husbandry Tracker. If you already own one, it
+  works fine as a Manual Sensor.
 
-**Practical effect while you're buying today:** any Govee or Gosund device you buy plugs in with zero manual logging, starting now. A Tuya-app device you buy today logs by hand for a while, then goes automatic later — you're not wasting money by buying it early, just trading a bit of manual work now for a device that'll "graduate" to automatic when the plugin ships.
+**Practical effect while you're buying today:** buy **Govee** sensors and **Kasa/Tapo** plugs.
+They connect with zero manual logging and no extra accounts, starting now.
+
+---
+
+## Why we don't recommend Tuya devices
+
+Tuya devices (including Gosund, and most plugs and sensors set up in the **Smart Life** or **Tuya
+Smart** apps) work fine in their own app. The trouble is getting Husbandry Tracker to talk to them
+directly:
+
+- **Each device needs a secret "local key", and only Tuya's cloud has it.** Nothing on your
+  network gives it out, and the Smart Life app won't show it to you.
+- **Tuya's official way to get keys is a developer account with a time-limited trial.** It's free
+  for about a month and can only be extended a few times. After that, adding a new plug means
+  paying Tuya or finding another way.
+- **The other way is a community tool that Tuya could break at any time.** It signs in with your
+  Smart Life app by QR code, but it borrows Home Assistant's registration with Tuya to do it.
+- **Keys change when you re-pair.** Remove a plug from Smart Life and add it again, or factory-reset
+  it, and it gets a new key, so you have to fetch keys again.
+
+**Already own Tuya plugs?** Keep using them. Once a plug is added, Husbandry Tracker talks to it
+directly over your Wi-Fi and never needs Tuya's cloud again. [How To: Add a Gosund Smart
+Plug](HOWTO_ADD_GOSUND_PLUG.md#3-get-each-plugs-device-id-and-local-key) explains both ways to get
+the keys. Write them down somewhere safe once you have them.
+
+## Smart plugs: what to buy
+
+**Buy TP-Link Kasa or Tapo.** Husbandry Tracker finds them on your Wi-Fi by itself: no developer
+account, no keys to copy, no trial that runs out. See [How To: Add a Kasa or Tapo
+Plug](HOWTO_ADD_KASA_TAPO_PLUG.md).
+
+- **Want to see power use** (watts, to catch a dead bulb or heat mat)? Pick a model with an energy
+  meter, for example Kasa **KP115** or **EP25**, or Tapo **P110** or **P115**.
+- **On/off only is fine?** Basic models like Kasa **EP10** or Tapo **P100** are cheaper.
+- **Several outlets in one strip?** Kasa **HS300** (each outlet reports its own power use).
 
 ---
 
@@ -28,13 +70,17 @@ You'll see "Tuya" everywhere on these listings, but it's not one company selling
 
 ### 1. Which ecosystem does it actually run on — and do you care about automatic readings *now* or are you OK waiting?
 
-- Want it hands-off starting **today**? → stick to **Govee** (sensors) or **Gosund** (plugs) — the only two with automatic support right now.
-- OK hand-logging for now, in exchange for more sensor/brand choice? → **Tuya-app devices** (open field, huge selection, cheaper competition) are fine — you'll just use a Manual Sensor until the plugin arrives.
-- Considering some other named brand? → Check whether its app is literally "Tuya Smart"/"Smart Life" (roadmap item, will eventually be automatic) or its own separate branded app (see the account/password section below — likely never automatic unless Husbandry Tracker builds a dedicated plugin for that specific brand).
+- Want it hands-off starting **today**? → **Govee** (sensors) and **Kasa/Tapo** (plugs).
+- OK hand-logging, in exchange for more sensor/brand choice? → any sensor works as a Manual
+  Sensor. Tuya-app sensors are cheap and plentiful, but see [Why we don't recommend Tuya
+  devices](#why-we-dont-recommend-tuya-devices) before counting on them going automatic.
+- Considering some other named brand? → If its app is its own separate branded app (see the
+  account/password section below), it's likely never automatic unless Husbandry Tracker builds a
+  dedicated plugin for that specific brand.
 
 ### 2. Will you be adding more animals/sensors down the road?
 
-This decides whether a Zigbee gateway is worth the extra money (this applies within the Tuya-app world specifically — Govee and Gosund don't use gateways).
+This decides whether a Zigbee gateway is worth the extra money (this applies within the Tuya-app world specifically — Govee, Kasa and Tapo don't use gateways).
 
 - **Just one animal, no plans to expand →** a WiFi-direct sensor alone is usually the better deal.
 - **Multiple enclosures now, or planning to grow →** a Zigbee gateway starts to make sense, because **one gateway supports unlimited Zigbee sensors** added one at a time, usually cheaper per sensor than buying WiFi versions repeatedly.
@@ -44,7 +90,7 @@ This decides whether a Zigbee gateway is worth the extra money (this applies wit
 ### 3. Do you need to *control* something, or just *monitor* it?
 
 - **Monitor-only sensors** — just report readings to your phone (and to Husbandry Tracker, automatically or by hand depending on brand — see above).
-- **Plug/relay controllers** — a sensor combined with a smart outlet that can automatically turn a heat mat, humidifier, or fan on/off. Gosund's automatic plug support is specifically this category.
+- **Plug/relay controllers** — a smart outlet that can turn a heat mat, humidifier, or fan on/off. For Husbandry Tracker, buy Kasa or Tapo (see [Smart plugs: what to buy](#smart-plugs-what-to-buy)).
 
 **If you already have a thermostat** (like a Zoo Med ReptiTemp) controlling your heat source, you likely just want a **monitor-only** sensor.
 
@@ -103,9 +149,10 @@ Neither WiFi-direct sensors nor Tuya gateways can join a 5GHz network — only 2
 
 ## Quick picks
 
-- **"I want automatic readings in Husbandry Tracker starting today, simplest option"** → Govee sensor (monitoring) or Gosund plug (if you need on/off control).
-- **"I'm OK hand-logging for now, but want more sensor choice/lower cost"** → Tuya-app WiFi sensor, monitor-only. ~$10–15.
-- **"I have several tanks and plan to add more"** → Tuya Zigbee gateway (~$20–25) + Zigbee sensors per tank (~$10–20 each) — still Manual Sensors in Husbandry Tracker for now, automatic later.
-- **"I want the app to turn my heat mat on/off automatically, today"** → Gosund relay/plug.
-- **"I own Zoo Med or REPTI ZOO smart gear already"** → Won't integrate with any of the above. Keep it separate, or replace with a Govee/Gosund/Tuya product if you want one unified app.
+- **"I want automatic readings in Husbandry Tracker starting today, simplest option"** → Govee sensor (monitoring) or Kasa/Tapo plug (if you need on/off).
+- **"I'm OK hand-logging, but want more sensor choice/lower cost"** → any cheap sensor as a Manual Sensor. A Tuya-app WiFi sensor (~$10–15) works, but read [Why we don't recommend Tuya devices](#why-we-dont-recommend-tuya-devices) first.
+- **"I have several tanks and plan to add more"** → one Govee sensor per tank.
+- **"I want to see or switch my heat mat's plug"** → Kasa or Tapo plug, ideally one with an energy meter.
+- **"I already own Gosund or other Tuya plugs"** → Keep them. See [How To: Add a Gosund Smart Plug](HOWTO_ADD_GOSUND_PLUG.md).
+- **"I own Zoo Med or REPTI ZOO smart gear already"** → Won't integrate with any of the above. Keep it separate, or replace with Govee sensors and Kasa/Tapo plugs if you want one unified app.
 - **"A product's setup wants me to create some other brand's account"** → Treat it as its own island unless/until Husbandry Tracker lists a plugin for that specific brand.

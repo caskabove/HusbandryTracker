@@ -41,7 +41,8 @@ def _explain_cloud_refusal(response: dict) -> str:
     msg = response.get("msg") or "Tuya Cloud refused the request."
     if response.get("code") == _IOT_CORE_EXPIRED:
         return (f"{msg} Renew it at platform.tuya.com: Cloud → Cloud Services → IoT Core → "
-                "Extend Trial Period (free), then scan again.")
+                "Extend Trial Period (free), then scan again. If the trial can't be extended, the "
+                "Gosund how-to's Option A gets keys without it; type them in by hand.")
     return msg
 
 

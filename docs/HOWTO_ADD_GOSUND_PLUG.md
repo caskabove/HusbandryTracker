@@ -5,21 +5,31 @@ into so Husbandry Tracker can see whether it's on or off, automatically. These p
 technology under the hood (same company behind the Tuya Smart app), but are set up through a
 different, older app: **Smart Life**.
 
+> **Not recommended for new purchases.** This guide is for plugs you **already own**. If you're
+> still shopping, buy TP-Link **Kasa** or **Tapo** plugs instead: Husbandry Tracker finds them on
+> your Wi-Fi with no extra accounts (see [How To: Add a Kasa or Tapo
+> Plug](HOWTO_ADD_KASA_TAPO_PLUG.md) and the [Shopper's Guide](Smart_Sensor_Shoppers_Guide.md#smart-plugs-what-to-buy)).
+> Gosund and other Tuya plugs keep their **device ID** and **local key** in Tuya's cloud, and Tuya
+> gives no simple, permanent way to get them out. Every way of getting them, described in step 3,
+> relies on either a time-limited Tuya developer trial or a community tool that Tuya could break at
+> any time.
+
 **Read this first:** unlike the Govee sensor or the Tuya Zigbee sensor, this device connects
 directly to your home WiFi — no Bluetooth, no gateway/hub needed. Getting Husbandry Tracker talking to
-it needs one extra step beyond just pairing it in the app — linking a free Tuya developer account
-(see [Get Tuya Developer Credentials](#3-get-tuya-developer-credentials) below) — but once that's
-done **once**, every plug after it is just a button click; no Command Prompt needed.
+it needs one extra step beyond just pairing it in the app: getting each plug's device ID and local
+key out of Tuya's cloud (see [Get Each Plug's Device ID and Local
+Key](#3-get-each-plugs-device-id-and-local-key) below). Once a plug is added, Husbandry Tracker
+talks to it directly over your Wi-Fi and never needs Tuya's cloud again.
 
-**Before you buy more plugs:** that Tuya developer account's free plan is a **time-limited trial**
-that can only be extended a limited number of times (see [The free trial runs
-out](#the-free-trial-runs-out)). Plugs you've already added keep working forever, but adding new
-ones needs the trial to still be active. Scan and name every plug while it is.
+**Keep a copy of your keys.** Write each plug's device ID and local key down somewhere safe (a
+password manager works well). If you ever reinstall Husbandry Tracker, you can type them back in
+without fetching them again. A key only changes if you remove the plug from Smart Life and pair it
+again, or factory-reset it.
 
 **Contents**
 1. [What You Need](#1-what-you-need)
 2. [Add Tuya Device (Pairing the Plug in Smart Life)](#2-add-tuya-device-pairing-the-plug-in-smart-life)
-3. [Get Tuya Developer Credentials](#3-get-tuya-developer-credentials)
+3. [Get Each Plug's Device ID and Local Key](#3-get-each-plugs-device-id-and-local-key)
 4. [Confirming the On/Off Switch Key](#4-confirming-the-onoff-switch-key)
 5. [Adding It to Husbandry Tracker](#5-adding-it-to-husbandry-tracker)
 6. [Using It Day to Day](#6-using-it-day-to-day)
@@ -37,10 +47,9 @@ ones needs the trial to still be active. Scan and name every plug while it is.
   included, can only join a 2.4GHz network, not 5GHz. If your router broadcasts both under the same
   name, this is the most common reason pairing silently fails — see the same callout in the [Tuya
   Zigbee sensor how-to](HOWTO_TUYA_TEMP_HUMIDITY_PROBE_SENSOR.md#1-what-you-need) for how to check.
-- **A free Tuya IoT developer account** (step 3 below walks through creating one) — a one-time
-  account-linking step on Tuya's own website, done once no matter how many plugs you add
-  afterward. No Python, no Command Prompt — Husbandry Tracker talks to Tuya's cloud for you once
-  you've saved your Access ID/Secret (see step 3).
+- **One of the two ways to get your plugs' keys** in step 3: a community QR-login tool (no Tuya
+  account to create), or a free Tuya IoT developer account (its free plan is a trial that runs
+  out).
 
 ---
 
@@ -62,14 +71,73 @@ and I'd rather fix it than leave it wrong.)*
 
 ---
 
-## 3. Get Tuya Developer Credentials
+## 3. Get Each Plug's Device ID and Local Key
 
 Every Gosund plug has a **device ID** and **local key** — think of them like a name and password
 Husbandry Tracker needs to talk to the plug directly over your WiFi, without going through Tuya's cloud
-every time. Unlike a Govee sensor's ID, these can't be found with a simple scan; getting them
-requires linking a free Tuya developer account to the same account you just used in Smart Life.
-That account-linking step happens entirely on Tuya's own website and can't be skipped — but it's a
-**one-time** setup, not something you repeat per plug.
+every time. Unlike a Govee sensor's ID, these can't be found with a simple scan. They live only in
+Tuya's cloud, tied to the Smart Life account you paired the plug with. There are two ways to get
+them. Pick one:
+
+| | **Option A: QR-login tool** | **Option B: Tuya developer account** |
+|---|---|---|
+| Tuya account to create | None, you sign in with your Smart Life app | A Tuya IoT developer account and Cloud project |
+| Runs out? | No trial, but it's a community tool Tuya could break | Yes, free trial of about a month, extendable a few times |
+| Filling in the Add Plug form | Copy and paste the ID and key yourself | **Discover Devices** button fills them in |
+| What you install | Docker Desktop or Python | Nothing |
+
+### Option A: QR-login tool (no Tuya developer account)
+
+[tuya-local-key](https://github.com/vineetchoudhary/tuya-local-key) is a free, open-source
+community tool (not part of Husbandry Tracker, and not made by Tuya). You sign in by scanning a QR
+code with the Smart Life app, and it lists every device on your account with its device ID and
+local key. You only need it once, to copy the keys. After that you can log it out and delete it:
+your plugs and the Smart Life app keep working as before.
+
+**Know before you use it:**
+- When you confirm the login, Smart Life may say you're authorizing **"Home Assistant"**. That's
+  expected: the tool signs in through Tuya's registration for Home Assistant, a popular smart-home
+  app. It does **not** connect your plugs to Home Assistant.
+- Because it borrows that registration, Tuya could stop it working at any time. If it does, use
+  Option B.
+- While it's running, anyone who can open its page can see your keys. Use the command below
+  exactly as written: the `127.0.0.1` part keeps the page visible to this computer only.
+
+**Steps (with Docker Desktop):**
+
+1. Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) and start it.
+2. Open a Command Prompt and run:
+   ```
+   docker run -d --name tuya-local-key -p 127.0.0.1:8000:8000 -v tuya-session:/data ghcr.io/vineetchoudhary/tuya-local-key:latest
+   ```
+3. Open [http://localhost:8000](http://localhost:8000) in your browser.
+4. In the Smart Life app, find your **User Code**: **Me** → **Settings** (gear icon) → **Account
+   and Security** → **User Code**. Type it into the page.
+5. The page shows a QR code. In Smart Life, tap **+** → **Scan**, scan it, and confirm the login.
+   (If the code expires, start again. If scanning fails, see the tool's README for the Tuya Smart
+   fallback.)
+6. Your devices are listed. Click each plug and copy its **device ID** and **local key** into your
+   safe place (see "Keep a copy of your keys" above). Keys are hidden on screen but can still be
+   copied.
+7. When you're done, click **Log out** on the page, then remove the tool:
+   ```
+   docker rm -f tuya-local-key
+   docker volume rm tuya-session
+   ```
+
+If you'd rather not install Docker, the tool can also run from Python. See its
+[README](https://github.com/vineetchoudhary/tuya-local-key#readme).
+
+Then go to [step 4](#4-confirming-the-onoff-switch-key) and [step
+5](#5-adding-it-to-husbandry-tracker), pasting the ID and key into the Add Plug form's **Tuya
+device_id** and **Tuya local_key** fields instead of clicking Discover Devices.
+
+### Option B: Tuya developer account
+
+This links a free Tuya developer account to the same account you used in Smart Life. The linking
+happens entirely on Tuya's own website. It's a one-time setup, not something you repeat per plug,
+**but its free plan is a trial that runs out** (see [The free trial runs
+out](#the-free-trial-runs-out)).
 
 1. Go to [iot.tuya.com](https://iot.tuya.com) and create a free account if you don't already have
    one.
@@ -107,6 +175,9 @@ again once you've entered it.
 > using yet. Go to Admin → Plugins → **Settings** next to Tuya / Gosund Smart Plugs → **Devices**,
 > click the scan button, and give each plug a name. Husbandry Tracker saves each plug's key when
 > you name it, so you can add those plugs any time later, with no cloud needed.
+>
+> **Trial already over?** Use [Option A](#option-a-qr-login-tool-no-tuya-developer-account)
+> instead. It doesn't depend on the trial.
 
 ---
 
@@ -144,7 +215,8 @@ Unlike Sensors (added from the Enclosure/Room they belong to), Plugs are added f
    only if a single physical plug controls several tubs at once), or pick a Room instead for a
    genuinely room-wide fixture.
 3. Click **Discover Devices**, then click this plug from the list — that fills in the **device ID**
-   and **local key** (and takes a best guess at Outlet/DPS key — see step 4 above) for you.
+   and **local key** (and takes a best guess at Outlet/DPS key — see step 4 above) for you. If you
+   used Option A in step 3, paste the device ID and local key into those fields yourself instead.
 4. Double-check **Outlet/DPS key** is `1` (or whatever step 4 above confirmed) unless this is a
    multi-outlet power strip (which needs one row here per outlet actually in use — `2`, `3`, or `7`
    for a USB port — all sharing the same device ID/local key).

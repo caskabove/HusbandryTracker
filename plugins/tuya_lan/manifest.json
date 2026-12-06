@@ -30,7 +30,8 @@
     "Go to iot.tuya.com and create a free account.",
     "Create a \"Cloud\" project there, then link it to your Smart Life (or Tuya Smart) account — this usually means scanning a QR code with your phone, in that app.",
     "The project's page shows an Access ID and Access Secret — paste them in below.",
-    "Tuya's IoT Core service is a free trial of about a month (Cloud → Cloud Services → IoT Core → Extend Trial Period), and it can only be extended a few times. Scan and name every plug below while it's active. Each one's key is saved here, so you can still add it after the trial ends."
+    "Tuya's IoT Core service is a free trial of about a month (Cloud → Cloud Services → IoT Core → Extend Trial Period), and it can only be extended a few times. Scan and name every plug below while it's active. Each one's key is saved here, so you can still add it after the trial ends.",
+    "No developer account? The Gosund how-to (Option A) shows a QR-login tool that lists each plug's device ID and local key using your Smart Life app. Type them into the Add Plug form by hand; you don't need the settings below."
   ],
   "settings": [
     {"key": "access_id", "label": "Access ID", "type": "text", "help": "From your Tuya IoT Cloud project."},
