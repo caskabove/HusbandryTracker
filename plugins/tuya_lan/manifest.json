@@ -40,7 +40,7 @@
       "Once that trial and its renewal are used up, there's no Tuya-supported way to add a plug. Your plugs keep working in the Smart Life app on your phone, but Husbandry Tracker can't get the keys it needs to add them.",
       "If you ever have to re-pair or factory-reset a plug, it gets a new device ID and local key. After the trial is gone, that plug can't be added back.",
       "Plugs you've already added keep working, with no cloud needed. While your trial is active, scan and name every Tuya plug you own below, including spares, and write each device ID and local key down somewhere safe.",
-      "A community QR-login tool (Gosund how-to, Option A) may still get keys without the trial, but it isn't ours, Tuya could stop it at any time, and we can't promise it will work.",
+      "A community tool (Gosund how-to, Option A) may still get keys without the trial: it shows a QR code on your computer that you scan with the Smart Life app, and lists every plug on your account (the plugs don't need a QR code of their own). But it isn't ours, Tuya could stop it at any time, and we can't promise it will work.",
       "Buying new plugs? Choose TP-Link Kasa or Tapo instead. Husbandry Tracker finds them on your Wi-Fi with no developer account or trial."
     ]
   },

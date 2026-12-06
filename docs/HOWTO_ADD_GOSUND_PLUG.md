@@ -90,9 +90,10 @@ them. Pick one:
 ### Option A: QR-login tool (no Tuya developer account)
 
 [tuya-local-key](https://github.com/vineetchoudhary/tuya-local-key) is a free, open-source
-community tool (not part of Husbandry Tracker, and not made by Tuya). You sign in by scanning a QR
-code with the Smart Life app, and it lists every device on your account with its device ID and
-local key. You only need it once, to copy the keys. After that you can log it out and delete it:
+community tool (not part of Husbandry Tracker, and not made by Tuya). It shows a QR code **on your
+computer screen**, you scan that with the Smart Life app on your phone to sign in, and it lists
+every device on your Smart Life account with its device ID and local key. **The plugs themselves
+don't need a QR code**: any plug that shows up in your Smart Life app will be listed. You only need it once, to copy the keys. After that you can log it out and delete it:
 your plugs and the Smart Life app keep working as before.
 
 **Know before you use it:**
@@ -114,7 +115,8 @@ your plugs and the Smart Life app keep working as before.
 3. Open [http://localhost:8000](http://localhost:8000) in your browser.
 4. In the Smart Life app, find your **User Code**: **Me** → **Settings** (gear icon) → **Account
    and Security** → **User Code**. Type it into the page.
-5. The page shows a QR code. In Smart Life, tap **+** → **Scan**, scan it, and confirm the login.
+5. The page shows a QR code on your computer screen. In Smart Life on your phone, tap **+** →
+   **Scan**, point the camera at the screen, and confirm the login.
    (If the code expires, start again. If scanning fails, see the tool's README for the Tuya Smart
    fallback.)
 6. Your devices are listed. Click each plug and copy its **device ID** and **local key** into your
