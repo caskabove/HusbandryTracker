@@ -86,6 +86,10 @@ def create_user(username: str, password: str, role: str = "keeper") -> int:
             "INSERT INTO user (username, password_hash, role) VALUES (?, ?, ?)",
             (username, hash_password(password), role),
         )
+        if role == "admin":
+            # Enclosures made before the first Admin existed (an upgraded install) have no Owner
+            # yet; they're the Admin's (see CONTEXT.md: Enclosure; RHA-132).
+            conn.execute("UPDATE enclosure SET owner_user_id = ? WHERE owner_user_id IS NULL", (cur.lastrowid,))
         return cur.lastrowid
 
 
@@ -96,6 +100,14 @@ def set_user_active(user_id: int, is_active: bool) -> None:
             raise ValueError("User not found.")
         if not is_active and row["role"] == "admin" and row["is_active"]:
             raise ValueError("Can't disable the Admin. Hand the Admin role to a Keeper first.")
+        if not is_active:
+            # A leaving keeper is disabled, never deleted, and only once their Enclosures have a new
+            # Owner, so nothing is left that no active account looks after (ADR 0065).
+            (owned,) = conn.execute(
+                "SELECT COUNT(*) FROM enclosure WHERE owner_user_id = ?", (user_id,)).fetchone()
+            if owned:
+                raise ValueError(f"This Keeper still owns {owned} Enclosure(s). "
+                                 "Give them a new Owner before disabling the account.")
         conn.execute("UPDATE user SET is_active = ? WHERE id = ?", (int(is_active), user_id))
     if not is_active:
         delete_all_sessions_for_user(user_id)
@@ -200,3 +212,10 @@ def is_rate_limited(username: str, ip_address: str | None) -> bool:
             (username, ip_address),
         ).fetchone()
     return count >= _RATE_LIMIT_MAX_ATTEMPTS
+
+
+def list_owner_choices() -> list[dict]:
+    """Active accounts that can own an Enclosure: the Admin and every active Keeper."""
+    with get_connection() as conn:
+        return [dict(row) for row in conn.execute(
+            "SELECT id, username, role FROM user WHERE is_active = 1 ORDER BY role = 'keeper', username COLLATE NOCASE")]

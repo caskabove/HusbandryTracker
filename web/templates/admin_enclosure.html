@@ -175,6 +175,15 @@
                     <label class="checkbox"><input type="checkbox" name="show_spot_clean_on_dashboard" value="true" {% if enclosure.show_spot_clean_on_dashboard %}checked{% endif %}> Spot-clean on Dashboard</label>
                     <label>Deep-clean interval (days) <input type="number" name="deep_clean_interval" value="{{ enclosure.deep_clean_interval_days }}" min="1"></label>
                     <label class="checkbox"><input type="checkbox" name="show_deep_clean_on_dashboard" value="true" {% if enclosure.show_deep_clean_on_dashboard %}checked{% endif %}> Deep-clean on Dashboard</label>
+                    {% if owner_choices %}
+                    <label>Owner
+                        <select name="owner_user_id" title="Who looks after this Enclosure. Its Animals, Plants, Notes, Care history and Sensors go with it.">
+                            {% for u in owner_choices %}
+                            <option value="{{ u.id }}" {% if enclosure.owner_user_id == u.id %}selected{% endif %}>{{ u.username }}{% if u.role == "admin" %} (Admin){% endif %}</option>
+                            {% endfor %}
+                        </select>
+                    </label>
+                    {% endif %}
                     <label>Room
                         <select name="room_id">
                             <option value="">&mdash; None &mdash;</option>
@@ -549,7 +558,7 @@
             {% macro note_row(entry) %}
                 <tr>
                     <td>{{ entry.occurred_at }}</td>
-                    <td class="note-text">{{ entry.note }}</td>
+                    <td class="note-text">{{ entry.note }}{% if entry.logged_by %} <span class="logged-by">&middot; by {{ entry.logged_by }}</span>{% endif %}</td>
                     <td>
                         <form method="post" action="/admin/enclosures/{{ enclosure.id }}/notes/{{ entry.id }}/delete"
                               class="inline-form" onsubmit="return confirm('Delete this note? This cannot be undone.');">
@@ -605,6 +614,7 @@
                         {% else %}
                         <span class="reading-label">{{ entry.label }} &mdash; {{ entry.animal_name }}</span>
                         {% endif %}
+                        {% if entry.logged_by %}<span class="logged-by">by {{ entry.logged_by }}</span>{% endif %}
                         <span class="pill status-unknown">{% if entry.days_since == 0 %}Today{% elif entry.days_since == 1 %}Yesterday{% else %}{{ entry.days_since }}d ago{% endif %}</span>
                     </li>
                     {% endfor %}

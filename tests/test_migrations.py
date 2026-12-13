@@ -215,3 +215,33 @@ def test_keeper_role_migration_renames_user_and_keeps_one_admin(tmp_path):
     with pytest.raises(sqlite3.IntegrityError):
         conn.execute("INSERT INTO user (username, password_hash, role) VALUES ('x', 'h', 'user')")
     conn.close()
+
+
+def test_record_ownership_migration_gives_existing_enclosures_to_the_admin(tmp_path):
+    """m0036 (RHA-132; ADR 0065): every existing Enclosure is the Admin's, and the logged tables
+    gain logged_by_user_id, left NULL on existing rows. Idempotent."""
+    from db.migrations import m0036_record_ownership
+    conn = sqlite3.connect(tmp_path / "old.db")
+    conn.executescript("""
+        CREATE TABLE user (id INTEGER PRIMARY KEY, username TEXT, role TEXT, is_active INTEGER DEFAULT 1);
+        CREATE TABLE enclosure (id INTEGER PRIMARY KEY, name TEXT);
+        CREATE TABLE care_event (id INTEGER PRIMARY KEY, enclosure_id INTEGER);
+        CREATE TABLE animal_log (id INTEGER PRIMARY KEY);
+        CREATE TABLE shed_log (id INTEGER PRIMARY KEY);
+        CREATE TABLE enclosure_note (id INTEGER PRIMARY KEY);
+        CREATE TABLE plant_health_log (id INTEGER PRIMARY KEY);
+        CREATE TABLE sensor_reading (id INTEGER PRIMARY KEY);
+        INSERT INTO user VALUES (1, 'helper', 'keeper', 1), (2, 'boss', 'admin', 1);
+        INSERT INTO enclosure VALUES (1, 'Tank'), (2, 'Tub');
+        INSERT INTO care_event VALUES (1, 1);
+    """)
+    with conn:
+        m0036_record_ownership.migrate(conn)
+    with conn:
+        m0036_record_ownership.migrate(conn)  # idempotent
+    assert conn.execute("SELECT owner_user_id FROM enclosure ORDER BY id").fetchall() == [(2,), (2,)]
+    assert conn.execute("SELECT logged_by_user_id FROM care_event").fetchone() == (None,)
+    for table in m0036_record_ownership.LOGGED_BY_TABLES:
+        assert "logged_by_user_id" in {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+    conn.close()
+

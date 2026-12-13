@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from db.db import get_connection
 from web import genetics_queries as genq
+from web.ownership import scope_sql
 
 ROLES = ["sire", "dam"]
 ROLE_LABELS = {"sire": "Sire", "dam": "Dam"}
@@ -96,9 +97,12 @@ def candidate_parents(animal_id: int, role: str) -> list[dict]:
         animal = _animal(conn, animal_id)
         if genq.genetics_species(animal) is None:
             return []
+        # Only Animals the viewer can see: a Keeper links parents from their own collection.
+        clause, params = scope_sql("e")
         rows = [dict(r) for r in conn.execute(
-            "SELECT id, name, sex, dob FROM animal WHERE species_profile = ? AND id != ? ORDER BY name COLLATE NOCASE",
-            (animal["species_profile"], animal_id),
+            f"""SELECT a.id, a.name, a.sex, a.dob FROM animal a JOIN enclosure e ON e.id = a.enclosure_id
+                WHERE a.species_profile = ? AND a.id != ?{clause} ORDER BY a.name COLLATE NOCASE""",
+            (animal["species_profile"], animal_id, *params),
         )]
     return [r for r in rows if not sex_mismatch(role, r["sex"]) and not _would_cycle(animal_id, r["id"])]
 
@@ -266,11 +270,13 @@ def copy_sources(animal_id: int) -> list[dict]:
         animal = _animal(conn, animal_id)
         if genq.genetics_species(animal) is None:
             return []
+        clause, params = scope_sql("e")
         rows = [dict(r) for r in conn.execute(
-            """SELECT id, name FROM animal a WHERE species_profile = ? AND id != ?
-                 AND EXISTS (SELECT 1 FROM lineage_entry WHERE child_animal_id = a.id)
-               ORDER BY name COLLATE NOCASE""",
-            (animal["species_profile"], animal_id),
+            f"""SELECT a.id, a.name FROM animal a JOIN enclosure e ON e.id = a.enclosure_id
+                WHERE a.species_profile = ? AND a.id != ?
+                  AND EXISTS (SELECT 1 FROM lineage_entry WHERE child_animal_id = a.id){clause}
+                ORDER BY a.name COLLATE NOCASE""",
+            (animal["species_profile"], animal_id, *params),
         )]
     return [r for r in rows if animal_id not in linked_ancestors(r["id"])]
 

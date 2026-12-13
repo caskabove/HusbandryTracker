@@ -81,8 +81,34 @@ The Admin can add more accounts later from **Admin → Users**. Every account ad
 **Keeper**: they look after Enclosures, Animals, Sensors and Plugs and log care, but can't change
 Rooms, Plugins, App Settings or accounts. There is only ever one Admin; to pass the job on, click
 **Make Admin** next to a Keeper and you become a Keeper yourself. Each person's menu shows only what
-they can use, so a Keeper has no **Admin** link. (For now every Keeper still sees every Enclosure;
-keeping each keeper's records separate is coming in a later release.)
+they can use, so a Keeper has no **Admin** link.
+
+### Sharing an install with other keepers
+
+Every Enclosure has an **Owner**: the person who looks after it. Its Animals, Plants, Notes, care
+history, Sensors and Plugs belong to that person too. An Enclosure you add is yours; everything
+that was already there when you upgraded belongs to the Admin.
+
+- **A Keeper** sees only their own Enclosures and everything in them, on every page: the Dashboard,
+  Enclosures, Devices, View Data, Graphs, and the Add New Pet and Backfill wizards. Another keeper's
+  Enclosure or Animal simply isn't there, and opening one by its address says "Not found."
+- **Rooms** belong to the Admin. A Keeper sees a Room only if one of their Enclosures is in it, and
+  then only read-only, listing just their own Enclosures. A Keeper can still move their own
+  Enclosures into or out of any Room.
+- **A Plug or Plug Group** can only serve Enclosures that have the same Owner. A power strip two
+  keepers share goes on their Room instead, where the Admin looks after it.
+- **The Admin** sees everyone's records and can log, edit or delete on any of them. An entry the
+  Admin logs on someone else's Enclosure shows **by** and the Admin's name, and the change is
+  recorded in the Audit Log.
+
+**Changing an Owner** is the Admin's job. To hand over a whole Enclosure, with all its history,
+open it and pick the new person under **Owner** in Enclosure Settings. To hand over just one
+Animal, edit the Animal and move it into the other keeper's Enclosure. If the Enclosure shares a
+Plug or Plug Group with another Enclosure, give that Plug just this Enclosure (or move it to the
+Room) first.
+
+**When a keeper leaves**, give each of their Enclosures a new Owner, then click **Disable** next
+to their account in **Admin → Users**. Accounts are never deleted, so their history stays.
 
 **Lost a password?** There's no email-based reset — recovery always goes through a person, not an
 inbox:

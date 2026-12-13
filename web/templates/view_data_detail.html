@@ -146,9 +146,9 @@
                     <details class="view-data-edit">
                         <summary>
                             {% if kind == "feeding" %}
-                            {{ e.date }} {{ e.time|clock_12h }} &mdash; {{ e.food or "(no food recorded)" }}{% if e.count %} &times;{{ e.count }}{% endif %}{% if e.result == "refused" %} &mdash; refused{% endif %} &mdash; {{ e.animal_name or "Whole enclosure" }}{% if e.note %} &mdash; {{ e.note }}{% endif %}
+                            {{ e.date }} {{ e.time|clock_12h }} &mdash; {{ e.food or "(no food recorded)" }}{% if e.count %} &times;{{ e.count }}{% endif %}{% if e.result == "refused" %} &mdash; refused{% endif %} &mdash; {{ e.animal_name or "Whole enclosure" }}{% if e.note %} &mdash; {{ e.note }}{% endif %}{% if e.logged_by %} <span class="logged-by">&middot; by {{ e.logged_by }}</span>{% endif %}
                             {% else %}
-                            {{ e.date }} {{ e.time|clock_12h }}{% if e.note %} &mdash; {{ e.note }}{% endif %}{% if e.animal_name %} &mdash; {{ e.animal_name }}{% endif %}
+                            {{ e.date }} {{ e.time|clock_12h }}{% if e.note %} &mdash; {{ e.note }}{% endif %}{% if e.animal_name %} &mdash; {{ e.animal_name }}{% endif %}{% if e.logged_by %} <span class="logged-by">&middot; by {{ e.logged_by }}</span>{% endif %}
                             {% endif %}
                         </summary>
                         <form method="post" action="{{ post_action }}" class="log-form">

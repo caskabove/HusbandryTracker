@@ -20,20 +20,31 @@ computer or your home network. The first account ever created is the install's o
         or reorders a Room, or changes a Room's own Sensors and Plugs), Plugins and their device
         Scan, App Settings (alerts, ntfy, drift threshold), the Knowledge Base, cleaning up the
         Gene Catalog, and every account. There is exactly one Admin.</li>
-    <li>A <strong>Keeper</strong> looks after Enclosures: adding them, their Animals, Sensors and
-        Plugs, logging Care, Add New Pet and Backfill. A Keeper can view a Room and move an
-        Enclosure in or out of it, but can't change the Room itself.</li>
+    <li>A <strong>Keeper</strong> looks after their own Enclosures: adding them, their Animals,
+        Sensors and Plugs, logging Care, Add New Pet and Backfill. A Keeper can view a Room that
+        holds one of their Enclosures and move their Enclosures in or out of any Room, but can't
+        change the Room itself.</li>
 </ul>
-<p class="help-text">Today every Keeper still sees every Enclosure. Keeping each keeper's records
-separate is coming in a later release.</p>
+
+<h3>Whose records are whose</h3>
+<p class="help-text">Every Enclosure has an <strong>Owner</strong>, and everything in it (Animals,
+Plants, Notes, care history, Sensors, Plugs) belongs to that person. A Keeper sees only their own;
+anyone else's Enclosure just isn't listed, and its address says "Not found." The Admin sees
+everyone's and can log on any of them; an entry the Admin logs on someone else's Enclosure shows
+<em>by</em> and the Admin's name. A Plug can only serve Enclosures with one Owner, so a power strip
+two keepers share goes on their Room.</p>
 
 <h3>What you can do</h3>
 <ul>
     <li>Click <strong>Log Out</strong> (top-right of any page) to end your own session.</li>
     <li><strong>Add a Keeper</strong> (Admin): Admin → Users → "+ Add Keeper," then pick a username
         and password.</li>
+    <li><strong>Change an Owner</strong> (Admin): open the Enclosure and pick someone under
+        <strong>Owner</strong> in Enclosure Settings; its history goes with it. To move one Animal,
+        edit it and pick the other keeper's Enclosure.</li>
     <li><strong>Disable or re-enable a Keeper</strong> (Admin): Admin → Users, using the button
-        next to their name. The Admin itself can't be disabled.</li>
+        next to their name. Give their Enclosures a new Owner first. The Admin itself can't be
+        disabled.</li>
     <li><strong>Hand the Admin role to someone else</strong> (Admin): Admin → Users → "Make Admin"
         next to an active Keeper. They become the Admin and you become a Keeper, in one step.</li>
     <li><strong>Reset a Keeper's forgotten password</strong> (Admin): Admin → Users → "Reset

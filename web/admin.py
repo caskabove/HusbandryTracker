@@ -24,7 +24,8 @@ from schemas import enclosure_types as et
 from schemas import species_profile_kb as skb
 from web import admin_queries as q
 from web import auth_queries as authq
-from web.auth import require_admin
+from web.auth import is_admin, require_admin
+from web import ownership as own
 from web import gene_catalog_queries as gcq
 from web import genetics_queries as genq
 from web import lineage_queries as linq
@@ -474,12 +475,15 @@ def admin_enclosures(request: Request):
     POST that creates an Enclosure."""
     enclosures = q.list_enclosures()
     rooms = q.list_rooms()
+    # A Keeper's Rooms table lists only the Rooms holding one of their Enclosures, and counts only
+    # their own Enclosures in each (see CONTEXT.md: Room; RHA-132).
+    visible_rooms = q.list_visible_rooms()
     enclosure_count_by_room: dict[int, int] = {}
     for e in enclosures:
         if e["room_id"]:
             enclosure_count_by_room[e["room_id"]] = enclosure_count_by_room.get(e["room_id"], 0) + 1
     context = {
-        "enclosures": enclosures, "rooms": rooms, "rooms_by_id": {r["id"]: r["name"] for r in rooms},
+        "enclosures": enclosures, "rooms": visible_rooms, "rooms_by_id": {r["id"]: r["name"] for r in rooms},
         "enclosure_count_by_room": enclosure_count_by_room,
         "species_groups": skq.animal_species_groups(),  # Add Animal's species picker
         "error": request.query_params.get("error"),
@@ -528,6 +532,8 @@ def admin_enclosure_detail(request: Request, enclosure_id: int):
         {
             "enclosure": enclosure, "care_kinds": CARE_EVENT_KINDS, "rooms": q.list_rooms(),
             "room_sensors": room_sensors,
+            # Only the Admin changes an Owner (see CONTEXT.md: Enclosure; ADR 0065).
+            "owner_choices": authq.list_owner_choices() if is_admin(request) else [],
             "schedule_drift_threshold_minutes": q.get_settings()["schedule_drift_threshold_minutes"],
             "recent_foods": q.list_recent_foods(enclosure_id),
             "prey_states": PREY_STATES, "prey_state_labels": PREY_STATE_LABELS,
@@ -571,6 +577,7 @@ def admin_create_care_event(
 ):
     # A quick-log button (Today/Yesterday/2 days ago) wins over the Advanced datetime picker if
     # both are somehow present — the three buttons are the common case this exists to simplify.
+    own.require_visible("animal", animal_id)
     if days_ago:
         occurred_at = (datetime.now() - timedelta(days=int(days_ago))).strftime("%Y-%m-%dT%H:%M")
     animal_id_int = int(animal_id) if animal_id else None
@@ -619,8 +626,17 @@ def admin_update_enclosure(
     show_deep_clean_on_dashboard: bool = Form(False),
     dashboard_thumbnail_source: str = Form("enclosure"),
     dashboard_thumbnail_animal_id: str = Form(""),
+    owner_user_id: str = Form(""),
 ):
+    own.require_visible("sensor", fallback_sensor_id)
+    own.require_visible("animal", dashboard_thumbnail_animal_id)
     try:
+        if owner_user_id and own.keeper_scope() is None:
+            # Only the Admin changes an Enclosure's Owner (see CONTEXT.md: Enclosure; ADR 0065).
+            previous = q.set_enclosure_owner(enclosure_id, int(owner_user_id))
+            if previous != int(owner_user_id):
+                authq.log_audit("owner_changed", actor_user_id=own.current_user_id(),
+                                detail=f"enclosure {enclosure_id}: owner {previous} -> {owner_user_id}")
         q.update_enclosure(
             enclosure_id, name, enclosure_type, bioactive, feeding_interval, watering_interval,
             spot_clean_interval, deep_clean_interval,
@@ -675,6 +691,7 @@ def admin_create_animal_global(
     one Enclosure via the URL."""
     if not enclosure_id:
         return RedirectResponse(url=f"/admin/enclosures?error={quote('Pick an Enclosure.')}#add-animal", status_code=303)
+    own.require_visible("enclosure", enclosure_id)
     q.create_animal(int(enclosure_id), name, common, scientific, dob, species_profile, sex=sex)
     return RedirectResponse(url=f"/admin/enclosures/{enclosure_id}", status_code=303)
 
@@ -804,10 +821,18 @@ def admin_update_animal(
     sex: str = Form("unknown"),
     species_profile: str = Form(""),
 ):
+    own.require_visible("enclosure", enclosure_id)
+    before = own.owners_of("animal", animal_id)
     try:
         q.update_animal(animal_id, enclosure_id, name, common, scientific, dob, sex, species_profile)
     except ValueError as exc:
         return RedirectResponse(url=f"/admin/animals/{animal_id}/edit?error={quote(str(exc))}", status_code=303)
+    after = own.owners_of("animal", animal_id)
+    if before and after and before[0] != after[0]:
+        # Moving an Animal to another keeper's Enclosure gives it a new Owner (ADR 0065); only the
+        # Admin can, since a Keeper only sees their own Enclosures.
+        authq.log_audit("owner_changed", actor_user_id=own.current_user_id(),
+                        detail=f"animal {animal_id}: owner {sorted(before[0])} -> {sorted(after[0])}")
     return RedirectResponse(url=f"/admin/enclosures/{enclosure_id}", status_code=303)
 
 
@@ -1091,6 +1116,8 @@ def admin_create_sensor_global(
     even though the same name appears in more than one block."""
     if parent_type == "room":
         require_admin(request)  # a Room's Sensors are the Admin's (ADR 0065)
+    else:
+        own.require_visible("enclosure", enclosure_id)
     try:
         if parent_type == "room":
             if not room_id:
@@ -1273,6 +1300,7 @@ def admin_update_sensor(
     volatility_magnesium: str = Form(""),
     volatility_phosphate: str = Form(""),
 ):
+    own.require_visible("enclosure", enclosure_id)
     target_ranges = _sensor_target_ranges(
         temp_min_f, temp_max_f, humidity_min, humidity_max, uvb_min, uvb_max, ph_min, ph_max, tds_min, tds_max,
         nitrate_min, nitrate_max, specific_gravity_min, specific_gravity_max,
@@ -1324,7 +1352,9 @@ def admin_create_plug(
 ):
     if room_id:
         require_admin(request)  # a Room's Plugs are the Admin's (ADR 0065)
+    own.require_visible("plug_group", plug_group_id)
     try:
+        own.require_same_owner(enclosure_ids)
         if plug_group_id:
             # Belongs-to and Tuya credential fields are ignored here in favor of the Group's own —
             # see CONTEXT.md: Plug Group; ADR 0017. add_plug_to_group() inherits both.
@@ -1363,6 +1393,7 @@ def admin_set_plug_group(request: Request, plug_id: int, plug_group_id: str = Fo
     Group; ADR 0017. Separate from the main update form for the same reason
     dashboard-visibility is: a one-field, dropdown-driven action, not part of the full edit form."""
     _require_admin_for_room_plug(request, plug_id)
+    own.require_visible("plug_group", plug_group_id)
     try:
         q.set_plug_group(plug_id, int(plug_group_id) if plug_group_id else None)
     except ValueError as exc:
@@ -1516,6 +1547,7 @@ def admin_update_plug(
 ):
     _require_admin_for_room_plug(request, plug_id, room_id)
     try:
+        own.require_same_owner(enclosure_ids)
         q.update_plug(plug_id, label, purpose, tracking_mode, switch_dps_key,
                        tuya_device_id or None, tuya_local_key or None, tuya_ip_address,
                        target_on_time or None, target_off_time or None,
@@ -1576,6 +1608,7 @@ def admin_create_plug_group(
         {"label": ao3_label, "purpose": ao3_purpose},
     ]
     try:
+        own.require_same_owner(enclosure_ids)
         q.create_plug_group(
             name, int(room_id) if room_id else None, enclosure_ids,
             tuya_device_id or None, tuya_local_key or None, tuya_ip_address or None,
@@ -1884,6 +1917,7 @@ def admin_reading_entries(
     """Add/Edit/Delete one Reading entry (see CONTEXT.md: View Data, Period Slot; ADR 0026, ADR
     0027) — only ever reachable for a Manual Sensor; add_reading_entry() itself rejects a Smart
     one."""
+    own.require_entry("sensor_reading", entry_id, "sensor_id", sensor_id)
     error = None
     try:
         metric = et.metric_by_key(metric_key)
@@ -1961,6 +1995,8 @@ def admin_care_event_entries(
     """Add/Edit/Delete one Care Event entry (see CONTEXT.md: View Data, Period Slot; ADR 0026, ADR
     0027) — period_slot "exact" means use the `time` field as-is; any other value (a Period Slot
     name) overrides whatever's in `time` with that slot's own fixed HH:MM."""
+    own.require_entry("care_event", entry_id, "enclosure_id", enclosure_id)
+    own.require_visible("animal", animal_id)
     error = None
     try:
         if action == "delete":
@@ -2032,6 +2068,7 @@ def admin_animal_metric_entries(
 ):
     """Add/Edit/Delete one Weight/Length/Count entry (see CONTEXT.md: Animal Log, View Data, Period
     Slot; ADR 0026, ADR 0027)."""
+    own.require_entry("animal_log", entry_id, "animal_id", animal_id)
     animal = q.get_animal(animal_id)
     error = None
     if animal is None:
@@ -2098,6 +2135,7 @@ def admin_animal_condition_entries(
 ):
     """Add/Edit/Delete one Condition entry (see CONTEXT.md: Animal Log, View Data, Period Slot; ADR
     0026, ADR 0027)."""
+    own.require_entry("animal_log", entry_id, "animal_id", animal_id)
     error = None
     try:
         if action == "delete":
@@ -2298,6 +2336,7 @@ def _entry_id(value: str) -> int | None:
 def admin_link_parent(animal_id: int, owner_entry_id: str = Form(""), role: str = Form(""),
                       parent_animal_id: str = Form("")):
     owner = _entry_id(owner_entry_id)
+    own.require_visible("animal", parent_animal_id if parent_animal_id.isdigit() else None)
     try:
         if not parent_animal_id.isdigit():
             raise ValueError("Pick an Animal to link.")
@@ -2310,6 +2349,7 @@ def admin_link_parent(animal_id: int, owner_entry_id: str = Form(""), role: str 
 @router.post("/animals/{animal_id}/lineage/copy")
 def admin_copy_lineage(animal_id: int, source_animal_id: str = Form(""), replace: str = Form("")):
     """Copy Lineage from another Animal (RHA-107): a deep copy, independent afterwards."""
+    own.require_visible("animal", source_animal_id if source_animal_id.isdigit() else None)
     try:
         if not source_animal_id.isdigit():
             raise ValueError("Pick an Animal to copy the Lineage from.")

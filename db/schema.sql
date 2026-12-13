@@ -89,6 +89,7 @@ CREATE TABLE IF NOT EXISTS audit_log (
     ip_address          TEXT,
     action              TEXT NOT NULL,  -- login_success | login_failed | logout | user_created |
                                          -- user_disabled | user_enabled | user_role_changed | admin_handed_over |
+                                         -- owner_changed | admin_changed_keeper_record |
                                          -- password_reset | password_reset_tray
     detail              TEXT
 );
@@ -120,6 +121,9 @@ CREATE TABLE IF NOT EXISTS enclosure (
     name                      TEXT NOT NULL UNIQUE,
     room_id                   INTEGER REFERENCES room(id) ON DELETE SET NULL,  -- optional (see CONTEXT.md: Room)
     fallback_sensor_id        INTEGER REFERENCES sensor(id) ON DELETE SET NULL,  -- see CONTEXT.md: Fallback Sensor
+    -- The Owner: the Admin or Keeper whose responsibility this is (CONTEXT.md: Enclosure; ADR 0065).
+    -- Its Animals, Plants, Notes, Care Events and Sensors belong to the same Owner through it.
+    owner_user_id             INTEGER REFERENCES user(id),
     enclosure_type            TEXT NOT NULL DEFAULT 'basic'
                                    CHECK (enclosure_type IN ('basic', 'freshwater', 'saltwater', 'amphibian')),
     bioactive                 INTEGER NOT NULL DEFAULT 0,   -- 0/1, independent of enclosure_type (see CONTEXT.md: Bioactive)
@@ -184,7 +188,8 @@ CREATE TABLE IF NOT EXISTS plant_health_log (
     enclosure_id INTEGER NOT NULL REFERENCES enclosure(id) ON DELETE CASCADE,
     plant_id     INTEGER REFERENCES plant(id) ON DELETE CASCADE,  -- nullable: enclosure-wide vs one Plant
     note         TEXT NOT NULL,
-    occurred_at  TEXT NOT NULL DEFAULT (datetime('now'))
+    occurred_at  TEXT NOT NULL DEFAULT (datetime('now')),
+    logged_by_user_id INTEGER REFERENCES user(id)  -- who logged it (NULL: before RHA-132)
 );
 CREATE INDEX IF NOT EXISTS idx_plant_health_log_enclosure_time ON plant_health_log (enclosure_id, occurred_at);
 
@@ -196,7 +201,8 @@ CREATE TABLE IF NOT EXISTS enclosure_note (
     id           INTEGER PRIMARY KEY,
     enclosure_id INTEGER NOT NULL REFERENCES enclosure(id) ON DELETE CASCADE,
     note         TEXT NOT NULL,
-    occurred_at  TEXT NOT NULL DEFAULT (datetime('now'))
+    occurred_at  TEXT NOT NULL DEFAULT (datetime('now')),
+    logged_by_user_id INTEGER REFERENCES user(id)  -- who logged it (NULL: before RHA-132)
 );
 CREATE INDEX IF NOT EXISTS idx_enclosure_note_enclosure_time ON enclosure_note (enclosure_id, occurred_at);
 
@@ -244,7 +250,8 @@ CREATE TABLE IF NOT EXISTS animal_log (
     count        INTEGER,
     condition    TEXT CHECK (condition IN ('poor', 'ok', 'good', 'really_good')),
     note         TEXT,
-    occurred_at  TEXT NOT NULL DEFAULT (datetime('now'))
+    occurred_at  TEXT NOT NULL DEFAULT (datetime('now')),
+    logged_by_user_id INTEGER REFERENCES user(id)  -- who logged it (NULL: before RHA-132)
 );
 CREATE INDEX IF NOT EXISTS idx_animal_log_animal_time ON animal_log (animal_id, occurred_at);
 
@@ -518,7 +525,8 @@ CREATE TABLE IF NOT EXISTS sensor_reading (
     calcium_ppm    REAL,
     magnesium_ppm  REAL,
     phosphate_ppm  REAL,
-    tds_ppm        REAL
+    tds_ppm        REAL,
+    logged_by_user_id INTEGER REFERENCES user(id)  -- who logged it (NULL: before RHA-132)
 );
 CREATE INDEX IF NOT EXISTS idx_sensor_reading_sensor_time ON sensor_reading (sensor_id, recorded_at);
 
@@ -605,7 +613,8 @@ CREATE TABLE IF NOT EXISTS care_event (
     animal_id     INTEGER REFERENCES animal(id) ON DELETE SET NULL,
     kind          TEXT NOT NULL CHECK (kind IN ('feeding', 'watering', 'spot_clean', 'deep_clean')),
     occurred_at   TEXT NOT NULL DEFAULT (datetime('now')),
-    note          TEXT
+    note          TEXT,
+    logged_by_user_id INTEGER REFERENCES user(id)  -- who logged it (NULL: before RHA-132)
 );
 CREATE INDEX IF NOT EXISTS idx_care_event_enclosure_kind_time ON care_event (enclosure_id, kind, occurred_at);
 
@@ -636,7 +645,8 @@ CREATE TABLE IF NOT EXISTS shed_log (
     completeness    TEXT NOT NULL CHECK (completeness IN ('full', 'partial')),
     stuck_locations TEXT,
     note            TEXT,
-    occurred_at     TEXT NOT NULL DEFAULT (datetime('now'))
+    occurred_at     TEXT NOT NULL DEFAULT (datetime('now')),
+    logged_by_user_id INTEGER REFERENCES user(id)  -- who logged it (NULL: before RHA-132)
 );
 CREATE INDEX IF NOT EXISTS idx_shed_log_animal_time ON shed_log (animal_id, occurred_at);
 

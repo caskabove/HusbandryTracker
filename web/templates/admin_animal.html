@@ -97,7 +97,7 @@
                     <tr>
                         <td>{{ entry.occurred_at }}</td>
                         <td>{{ entry.label }}</td>
-                        <td>{{ entry.detail }}</td>
+                        <td>{{ entry.detail }}{% if entry.logged_by %} <span class="logged-by">&middot; by {{ entry.logged_by }}</span>{% endif %}</td>
                     </tr>
                 {% endfor %}
                 </tbody>

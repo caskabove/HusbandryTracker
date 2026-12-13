@@ -20,6 +20,7 @@ from web import genetics_queries as genq
 from web import lineage_queries as linq
 from web import image_storage as img
 from web.outbox import write_command
+from web.ownership import current_user_id, default_owner_id, logged_by_sql, scope_sql, visible_scope
 from web.status import nearest_target_time
 from web.queries import (
     ANIMAL_CONDITION_LABELS, ANIMAL_CONDITIONS, ANIMAL_SEXES, CARE_EVENT_KINDS, FEEDING_RESULT_LABELS, FEEDING_RESULTS,
@@ -136,8 +137,14 @@ def is_fresh_install() -> bool:
 
 
 def list_enclosures() -> list[dict]:
+    """The viewer's Enclosures: every one for the Admin, only their own for a Keeper (see
+    web/ownership.py). Each row carries owner_name for the Admin's Owner column."""
+    clause, params = scope_sql("e")
     with get_connection() as conn:
-        return [dict(row) for row in conn.execute("SELECT * FROM enclosure ORDER BY name")]
+        return [dict(row) for row in conn.execute(
+            f"""SELECT e.*, u.username AS owner_name FROM enclosure e
+                LEFT JOIN user u ON u.id = e.owner_user_id WHERE 1 = 1{clause} ORDER BY e.name""",
+            params)]
 
 
 def get_enclosure(enclosure_id: int) -> dict | None:
@@ -223,7 +230,8 @@ def get_enclosure(enclosure_id: int) -> dict | None:
         # Enclosure Notes (see CONTEXT.md: Enclosure Note; RHA-116) — full history, newest first;
         # the template shows the first ENCLOSURE_NOTES_VISIBLE and tucks the rest behind "Show all".
         enclosure["notes"] = [dict(r) for r in conn.execute(
-            "SELECT * FROM enclosure_note WHERE enclosure_id = ? ORDER BY occurred_at DESC, id DESC",
+            f"""SELECT n.*, {logged_by_sql("n", "n.enclosure_id")} FROM enclosure_note n
+                WHERE n.enclosure_id = ? ORDER BY n.occurred_at DESC, n.id DESC""",
             (enclosure_id,),
         )]
 
@@ -361,8 +369,9 @@ def log_plant_health(enclosure_id: int, note: str, plant_id: int | None = None,
     occurred_at = _normalize_datetime_local(occurred_at)
     with get_connection() as conn:
         conn.execute(
-            "INSERT INTO plant_health_log (enclosure_id, plant_id, note, occurred_at) VALUES (?, ?, ?, ?)",
-            (enclosure_id, plant_id, note, occurred_at),
+            """INSERT INTO plant_health_log (enclosure_id, plant_id, note, occurred_at, logged_by_user_id)
+               VALUES (?, ?, ?, ?, ?)""",
+            (enclosure_id, plant_id, note, occurred_at, current_user_id()),
         )
 
 
@@ -373,8 +382,8 @@ def log_enclosure_note(enclosure_id: int, note: str, occurred_at: str | None = N
     occurred_at = _normalize_datetime_local(occurred_at)
     with get_connection() as conn:
         conn.execute(
-            "INSERT INTO enclosure_note (enclosure_id, note, occurred_at) VALUES (?, ?, ?)",
-            (enclosure_id, note.strip(), occurred_at),
+            "INSERT INTO enclosure_note (enclosure_id, note, occurred_at, logged_by_user_id) VALUES (?, ?, ?, ?)",
+            (enclosure_id, note.strip(), occurred_at, current_user_id()),
         )
 
 
@@ -401,12 +410,46 @@ def create_enclosure(name: str, enclosure_type: str, bioactive: bool, feeding: i
             """INSERT INTO enclosure (name, enclosure_type, bioactive, feeding_interval_days, watering_interval_days,
                                        spot_clean_interval_days, deep_clean_interval_days,
                                        show_feeding_on_dashboard, show_watering_on_dashboard,
-                                       show_spot_clean_on_dashboard, show_deep_clean_on_dashboard)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                                       show_spot_clean_on_dashboard, show_deep_clean_on_dashboard,
+                                       owner_user_id)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (name, enclosure_type, int(bioactive), feeding, watering, spot, deep,
-             int(show_feeding), int(show_watering), int(show_spot_clean), int(show_deep_clean)),
+             int(show_feeding), int(show_watering), int(show_spot_clean), int(show_deep_clean),
+             default_owner_id(conn)),
         )
         return cur.lastrowid
+
+
+def set_enclosure_owner(enclosure_id: int, owner_user_id: int) -> int | None:
+    """Gives an Enclosure a new Owner (see CONTEXT.md: Enclosure; ADR 0065); its Animals, Plants,
+    Notes, Care Events and Sensors go with it. Returns the previous Owner's id.
+
+    Refused when the Enclosure shares a Plug or Plug Group with another Enclosure, since a Plug can
+    only serve Enclosures with one Owner: those Plugs have to be split or moved first."""
+    with get_connection() as conn:
+        row = conn.execute("SELECT owner_user_id FROM enclosure WHERE id = ?", (enclosure_id,)).fetchone()
+        if row is None:
+            raise ValueError("Enclosure not found.")
+        previous = row["owner_user_id"]
+        if previous == owner_user_id:
+            return previous
+        user = conn.execute("SELECT is_active FROM user WHERE id = ?", (owner_user_id,)).fetchone()
+        if user is None or not user["is_active"]:
+            raise ValueError("Pick an active account as the Owner.")
+        shared = conn.execute(
+            """SELECT 1 FROM plug_enclosure a JOIN plug_enclosure b
+                 ON b.plug_id = a.plug_id AND b.enclosure_id != a.enclosure_id
+               WHERE a.enclosure_id = ?
+               UNION ALL
+               SELECT 1 FROM plug_group_enclosure a JOIN plug_group_enclosure b
+                 ON b.plug_group_id = a.plug_group_id AND b.enclosure_id != a.enclosure_id
+               WHERE a.enclosure_id = ? LIMIT 1""",
+            (enclosure_id, enclosure_id)).fetchone()
+        if shared:
+            raise ValueError("This Enclosure shares a Plug or Plug Group with another Enclosure. "
+                             "Give that Plug only this Enclosure, or move it to their Room, before changing the Owner.")
+        conn.execute("UPDATE enclosure SET owner_user_id = ? WHERE id = ?", (owner_user_id, enclosure_id))
+        return previous
 
 
 def update_enclosure(enclosure_id: int, name: str, enclosure_type: str, bioactive: bool, feeding: int,
@@ -480,7 +523,10 @@ def _get_or_create_unassigned_enclosure(conn, exclude_id: int | None = None) -> 
     row = conn.execute("SELECT id FROM enclosure WHERE name = 'Unassigned' AND id != ?", (exclude_id or -1,)).fetchone()
     if row:
         return row["id"]
-    cur = conn.execute("INSERT INTO enclosure (name) VALUES ('Unassigned')")
+    # The Admin's, like everything not yet placed (see CONTEXT.md: Unassigned, Enclosure).
+    admin = conn.execute("SELECT id FROM user WHERE role = 'admin' AND is_active = 1 ORDER BY id LIMIT 1").fetchone()
+    cur = conn.execute("INSERT INTO enclosure (name, owner_user_id) VALUES ('Unassigned', ?)",
+                       (admin[0] if admin else None,))
     return cur.lastrowid
 
 
@@ -603,20 +649,23 @@ def list_enclosure_activity(enclosure_id: int, limit: int = 5) -> list[dict]:
     list_animal_activity() below."""
     with get_connection() as conn:
         care_rows = conn.execute(
-            """SELECT ce.occurred_at, ce.kind, ce.animal_id, a.name AS animal_name
-               FROM care_event ce LEFT JOIN animal a ON a.id = ce.animal_id
-               WHERE ce.enclosure_id = ? ORDER BY ce.occurred_at DESC LIMIT ?""",
+            f"""SELECT ce.occurred_at, ce.kind, ce.animal_id, a.name AS animal_name,
+                       {logged_by_sql("ce", "ce.enclosure_id")}
+                FROM care_event ce LEFT JOIN animal a ON a.id = ce.animal_id
+                WHERE ce.enclosure_id = ? ORDER BY ce.occurred_at DESC LIMIT ?""",
             (enclosure_id, limit),
         ).fetchall()
         growth_rows = conn.execute(
-            """SELECT al.*, a.name AS animal_name FROM animal_log al JOIN animal a ON a.id = al.animal_id
-               WHERE a.enclosure_id = ? ORDER BY al.occurred_at DESC LIMIT ?""",
+            f"""SELECT al.*, a.name AS animal_name, {logged_by_sql("al", "a.enclosure_id")}
+                FROM animal_log al JOIN animal a ON a.id = al.animal_id
+                WHERE a.enclosure_id = ? ORDER BY al.occurred_at DESC LIMIT ?""",
             (enclosure_id, limit),
         ).fetchall()
         shed_rows = conn.execute(
-            """SELECT sl.occurred_at, sl.animal_id, sl.completeness, a.name AS animal_name
-               FROM shed_log sl JOIN animal a ON a.id = sl.animal_id
-               WHERE a.enclosure_id = ? ORDER BY sl.occurred_at DESC LIMIT ?""",
+            f"""SELECT sl.occurred_at, sl.animal_id, sl.completeness, a.name AS animal_name,
+                       {logged_by_sql("sl", "a.enclosure_id")}
+                FROM shed_log sl JOIN animal a ON a.id = sl.animal_id
+                WHERE a.enclosure_id = ? ORDER BY sl.occurred_at DESC LIMIT ?""",
             (enclosure_id, limit),
         ).fetchall()
 
@@ -625,17 +674,18 @@ def list_enclosure_activity(enclosure_id: int, limit: int = 5) -> list[dict]:
         entries.append({
             "occurred_at": r["occurred_at"], "animal_id": r["animal_id"],
             "animal_name": r["animal_name"] or "Enclosure",
-            "label": r["kind"].replace("_", " ").capitalize(),
+            "label": r["kind"].replace("_", " ").capitalize(), "logged_by": r["logged_by"],
         })
     for r in growth_rows:
         entries.append({
             "occurred_at": r["occurred_at"], "animal_id": r["animal_id"], "animal_name": r["animal_name"],
-            "label": _animal_log_label(r),
+            "label": _animal_log_label(r), "logged_by": r["logged_by"],
         })
     for r in shed_rows:
         entries.append({
             "occurred_at": r["occurred_at"], "animal_id": r["animal_id"], "animal_name": r["animal_name"],
             "label": f"Shed ({SHED_COMPLETENESS_LABELS[r['completeness']].lower()})",
+            "logged_by": r["logged_by"],
         })
     entries.sort(key=lambda e: e["occurred_at"], reverse=True)
     entries = entries[:limit]
@@ -658,17 +708,20 @@ def list_animal_activity(animal_id: int, page: int = 1, page_size: int = 25) -> 
     list_animal_logs/list_shed_logs) and merged/sorted/paged here in Python."""
     with get_connection() as conn:
         care_rows = conn.execute(
-            """SELECT ce.occurred_at, ce.kind, ce.note, fd.food, fd.count, fd.prey_state, fd.result
-               FROM care_event ce LEFT JOIN feeding_detail fd ON fd.care_event_id = ce.id
-               WHERE ce.animal_id = ? ORDER BY ce.occurred_at DESC LIMIT ?""",
+            f"""SELECT ce.occurred_at, ce.kind, ce.note, fd.food, fd.count, fd.prey_state, fd.result,
+                       {logged_by_sql("ce", "ce.enclosure_id")}
+                FROM care_event ce LEFT JOIN feeding_detail fd ON fd.care_event_id = ce.id
+                WHERE ce.animal_id = ? ORDER BY ce.occurred_at DESC LIMIT ?""",
             (animal_id, _ANIMAL_ACTIVITY_FETCH_CAP),
         ).fetchall()
         growth_rows = conn.execute(
-            "SELECT * FROM animal_log WHERE animal_id = ? ORDER BY occurred_at DESC LIMIT ?",
+            f"""SELECT al.*, {logged_by_sql("al", "a.enclosure_id")} FROM animal_log al
+                JOIN animal a ON a.id = al.animal_id WHERE al.animal_id = ? ORDER BY al.occurred_at DESC LIMIT ?""",
             (animal_id, _ANIMAL_ACTIVITY_FETCH_CAP),
         ).fetchall()
         shed_rows = conn.execute(
-            "SELECT * FROM shed_log WHERE animal_id = ? ORDER BY occurred_at DESC LIMIT ?",
+            f"""SELECT sl.*, {logged_by_sql("sl", "a.enclosure_id")} FROM shed_log sl
+                JOIN animal a ON a.id = sl.animal_id WHERE sl.animal_id = ? ORDER BY sl.occurred_at DESC LIMIT ?""",
             (animal_id, _ANIMAL_ACTIVITY_FETCH_CAP),
         ).fetchall()
 
@@ -686,6 +739,7 @@ def list_animal_activity(animal_id: int, page: int = 1, page_size: int = 25) -> 
             detail = r["note"] or ""
         entries.append({
             "occurred_at": r["occurred_at"], "label": r["kind"].replace("_", " ").capitalize(), "detail": detail,
+            "logged_by": r["logged_by"],
         })
     for r in growth_rows:
         parts = []
@@ -700,7 +754,8 @@ def list_animal_activity(animal_id: int, page: int = 1, page_size: int = 25) -> 
         detail = ", ".join(parts)
         if r["note"]:
             detail += f' — "{r["note"]}"'
-        entries.append({"occurred_at": r["occurred_at"], "label": "Growth/condition", "detail": detail})
+        entries.append({"occurred_at": r["occurred_at"], "label": "Growth/condition", "detail": detail,
+                        "logged_by": r["logged_by"]})
     for r in shed_rows:
         codes = r["stuck_locations"].split(",") if r["stuck_locations"] else []
         locations = [SHED_STUCK_LOCATION_LABELS.get(code, code) for code in codes]
@@ -709,7 +764,8 @@ def list_animal_activity(animal_id: int, page: int = 1, page_size: int = 25) -> 
             detail += f" — stuck: {', '.join(locations)}"
         if r["note"]:
             detail += f' — "{r["note"]}"'
-        entries.append({"occurred_at": r["occurred_at"], "label": "Shed", "detail": detail})
+        entries.append({"occurred_at": r["occurred_at"], "label": "Shed", "detail": detail,
+                        "logged_by": r["logged_by"]})
 
     entries.sort(key=lambda e: e["occurred_at"], reverse=True)
     start = (page - 1) * page_size
@@ -723,10 +779,11 @@ def list_animals() -> list[dict]:
     Backfill Wizard's "pick an Animal" step (see CONTEXT.md: Backfill Wizard), which has no other
     reason to list Animals across the whole install the way list_enclosures()/list_rooms() already
     do for their own entities."""
+    clause, params = scope_sql("e")
     with get_connection() as conn:
         return [dict(row) for row in conn.execute(
-            """SELECT a.*, e.name AS enclosure_name FROM animal a
-               JOIN enclosure e ON e.id = a.enclosure_id ORDER BY a.name"""
+            f"""SELECT a.*, e.name AS enclosure_name FROM animal a
+                JOIN enclosure e ON e.id = a.enclosure_id WHERE 1 = 1{clause} ORDER BY a.name""", params
         )]
 
 
@@ -798,8 +855,8 @@ def list_animal_logs(animal_id: int, limit: int = 20) -> list[dict]:
 
 def _insert_animal_log(animal_id: int, occurred_at: str | None, **fields) -> None:
     occurred_at = _normalize_datetime_local(occurred_at)
-    columns = [*fields.keys(), "occurred_at"]
-    values = [*fields.values(), occurred_at]
+    columns = [*fields.keys(), "occurred_at", "logged_by_user_id"]
+    values = [*fields.values(), occurred_at, current_user_id()]
     placeholders = ", ".join("?" for _ in columns)
     with get_connection() as conn:
         conn.execute(
@@ -863,9 +920,9 @@ def create_shed_log(animal_id: int, completeness: str, stuck_locations: list[str
     occurred_at = _normalize_datetime_local(occurred_at)
     with get_connection() as conn:
         conn.execute(
-            """INSERT INTO shed_log (animal_id, completeness, stuck_locations, note, occurred_at)
-               VALUES (?, ?, ?, ?, ?)""",
-            (animal_id, completeness, joined_locations, note or None, occurred_at),
+            """INSERT INTO shed_log (animal_id, completeness, stuck_locations, note, occurred_at, logged_by_user_id)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (animal_id, completeness, joined_locations, note or None, occurred_at, current_user_id()),
         )
 
 
@@ -1401,6 +1458,14 @@ def list_plugs() -> list[dict]:
     with get_connection() as conn:
         plugs = [_decode_plug(dict(r)) for r in conn.execute("SELECT * FROM plug ORDER BY label")]
         room_names = {r["id"]: r["name"] for r in conn.execute("SELECT id, name FROM room")}
+        scope = visible_scope(conn)
+        if scope is not None:
+            own_enclosures, own_rooms = scope
+            served = {}
+            for row in conn.execute("SELECT plug_id, enclosure_id FROM plug_enclosure"):
+                served.setdefault(row["plug_id"], set()).add(row["enclosure_id"])
+            plugs = [p for p in plugs if (p["room_id"] in own_rooms if p["room_id"]
+                                          else served.get(p["id"], set()) & own_enclosures)]
         for plug in plugs:
             if plug["room_id"]:
                 plug["parent_label"] = f"Room: {room_names.get(plug['room_id'], '?')}"
@@ -1422,6 +1487,10 @@ def list_sensors() -> list[dict]:
     never both or neither (db/schema.sql's own CHECK)."""
     with get_connection() as conn:
         sensors = [_decode_sensor(dict(r)) for r in conn.execute("SELECT * FROM sensor ORDER BY label")]
+        scope = visible_scope(conn)
+        if scope is not None:
+            own_enclosures, own_rooms = scope
+            sensors = [s for s in sensors if s["enclosure_id"] in own_enclosures or s["room_id"] in own_rooms]
         enclosure_names = {r["id"]: r["name"] for r in conn.execute("SELECT id, name FROM enclosure")}
         room_names = {r["id"]: r["name"] for r in conn.execute("SELECT id, name FROM room")}
         for sensor in sensors:
@@ -1532,6 +1601,14 @@ def list_plug_groups() -> list[dict]:
     with get_connection() as conn:
         groups = [dict(r) for r in conn.execute("SELECT * FROM plug_group ORDER BY name")]
         room_names = {r["id"]: r["name"] for r in conn.execute("SELECT id, name FROM room")}
+        scope = visible_scope(conn)
+        if scope is not None:
+            own_enclosures, own_rooms = scope
+            served = {}
+            for row in conn.execute("SELECT plug_group_id, enclosure_id FROM plug_group_enclosure"):
+                served.setdefault(row["plug_group_id"], set()).add(row["enclosure_id"])
+            groups = [g for g in groups if (g["room_id"] in own_rooms if g["room_id"]
+                                            else served.get(g["id"], set()) & own_enclosures)]
         for group in groups:
             if group["room_id"]:
                 group["parent_label"] = f"Room: {room_names.get(group['room_id'], '?')}"
@@ -1782,6 +1859,8 @@ def send_plug_command(plug_id: int, is_on: bool, note: str | None = None) -> dic
 
 
 def list_rooms() -> list[dict]:
+    """Every Room, for Room pickers: a Keeper may move their own Enclosure into any Room (see
+    CONTEXT.md: Room). Pages that show Rooms themselves use list_visible_rooms()."""
     with get_connection() as conn:
         # Same user drag-set order as the dashboard (see web/queries.py's reorder_rooms()), so the
         # Rooms table and every Room picker match it; `name` only breaks sort_order ties.
@@ -1815,8 +1894,21 @@ def get_room(room_id: int) -> dict | None:
             _attach_schedule(conn, plug)
             plug["last_command"] = _command_status(conn, plug)
             plug["current_status"] = _current_plug_status(conn, plug)
-        room["enclosures"] = [dict(r) for r in conn.execute("SELECT * FROM enclosure WHERE room_id = ? ORDER BY name", (room_id,))]
+        clause, params = scope_sql("e")
+        room["enclosures"] = [dict(r) for r in conn.execute(
+            f"SELECT e.* FROM enclosure e WHERE e.room_id = ?{clause} ORDER BY e.name", (room_id, *params))]
         return room
+
+
+def list_visible_rooms() -> list[dict]:
+    """The Rooms the viewer sees: all of them for the Admin; for a Keeper, only those holding one
+    of their own Enclosures (see CONTEXT.md: Room)."""
+    rooms = list_rooms()
+    with get_connection() as conn:
+        scope = visible_scope(conn)
+    if scope is None:
+        return rooms
+    return [room for room in rooms if room["id"] in scope[1]]
 
 
 def _validate_light_schedule(light_on_time: str | None, light_off_time: str | None) -> None:

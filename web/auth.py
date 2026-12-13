@@ -30,6 +30,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import PlainTextResponse, RedirectResponse
 
 from web import auth_queries as q
+from web import ownership
 
 SESSION_COOKIE_NAME = "session"
 SESSION_COOKIE_MAX_AGE_SECONDS = 180 * 24 * 60 * 60  # ~180 days — "phone PWA stays signed in" (RHA-99)
@@ -122,4 +123,20 @@ class AuthMiddleware(BaseHTTPMiddleware):
             return PlainTextResponse("Admin only.", status_code=403)
 
         request.state.user = user
-        return await call_next(request)
+        # Record ownership (web/ownership.py; ADR 0065): a Keeper gets "not found" for any record
+        # in the address that isn't theirs, the same answer as for one that doesn't exist; the
+        # Admin's changes to another keeper's records go in the Audit Log.
+        token = ownership.set_viewer(user)
+        try:
+            if user["role"] != "admin":
+                if ownership.check_request(path, request.query_params) is not None:
+                    return PlainTextResponse("Not found.", status_code=404)
+            elif request.method == "POST":
+                other = ownership.others_record(path)
+                if other is not None:
+                    kind, record_id, owners = other
+                    q.log_audit("admin_changed_keeper_record", actor_user_id=user["id"],
+                                detail=f"{path} ({kind} {record_id}, owner {', '.join(map(str, sorted(owners)))})")
+            return await call_next(request)
+        finally:
+            ownership.reset_viewer(token)

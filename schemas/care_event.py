@@ -44,3 +44,4 @@ class CareEventRead(CareEventBase):
     Create)."""
     id: int
     occurred_at: str
+    logged_by_user_id: int | None = None  # who logged it, set by the app (RHA-132)

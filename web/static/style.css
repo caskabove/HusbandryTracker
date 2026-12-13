@@ -468,6 +468,8 @@ button.danger {
 }
 .inline-form { display: inline; }
 .note-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Who logged an entry, when it wasn't the Enclosure's Owner (RHA-132). */
+.logged-by { color: var(--text-muted); font-size: 0.85em; white-space: nowrap; }
 .danger-small {
     background: none;
     border: none;

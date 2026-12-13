@@ -115,7 +115,12 @@ def test_keeper_cannot_create_change_delete_or_reorder_rooms(temp_db):
         assert client.post(f"/admin/rooms/{room_id}/delete").status_code == 403
         assert client.post(f"/admin/rooms/{room_id}/sensors", data={"label": "s"}).status_code == 403
         assert client.post("/rooms/reorder", json={"room_ids": [room_id]}).status_code == 403
-        # Viewing a Room is fine, read-only.
+        # Viewing a Room that holds one of their own Enclosures is fine, read-only (RHA-132).
+        from db.db import get_connection
+        with get_connection() as conn:
+            bob_id = conn.execute("SELECT id FROM user WHERE username = 'bob'").fetchone()[0]
+            conn.execute("INSERT INTO enclosure (name, room_id, owner_user_id) VALUES ('Bob tank', ?, ?)",
+                         (room_id, bob_id))
         page = client.get(f"/admin/rooms/{room_id}")
         assert page.status_code == 200
         assert f'action="/admin/rooms/{room_id}/update"' not in page.text

@@ -46,11 +46,12 @@
         <section class="admin-card">
             <h2>Enclosures</h2>
             <table class="admin-table">
-                <thead><tr><th>Name</th><th>Type</th><th>Room</th><th>Bioactive</th><th>Feed</th><th>Water</th><th>Spot</th><th>Deep</th><th></th></tr></thead>
+                <thead><tr><th>Name</th>{% if is_admin(request) %}<th>Owner</th>{% endif %}<th>Type</th><th>Room</th><th>Bioactive</th><th>Feed</th><th>Water</th><th>Spot</th><th>Deep</th><th></th></tr></thead>
                 <tbody>
                 {% for e in enclosures %}
                     <tr>
                         <td class="admin-table-primary"><a href="/admin/enclosures/{{ e.id }}">{{ e.name }}</a></td>
+                        {% if is_admin(request) %}<td>{{ e.owner_name or "—" }}</td>{% endif %}
                         <td>{{ ENCLOSURE_TYPE_LABELS[e.enclosure_type] }}</td>
                         <td>{% if e.room_id %}<a href="/admin/rooms/{{ e.room_id }}">{{ rooms_by_id[e.room_id] }}</a>{% else %}—{% endif %}</td>
                         <td>{{ "yes" if e.bioactive else "no" }}</td>
@@ -61,7 +62,7 @@
                         <td><a href="/admin/enclosures/{{ e.id }}">edit</a></td>
                     </tr>
                 {% else %}
-                    <tr><td colspan="9" class="empty">No enclosures yet — add one below.</td></tr>
+                    <tr><td colspan="{{ 10 if is_admin(request) else 9 }}" class="empty">No enclosures yet — add one below.</td></tr>
                 {% endfor %}
                 </tbody>
             </table>

@@ -48,7 +48,8 @@
                 <label>Enclosure
                     <select name="enclosure_id">
                         {% for e in enclosures %}
-                        <option value="{{ e.id }}" {% if e.id == animal.enclosure_id %}selected{% endif %}>{{ e.name }}</option>
+                        {# The Admin can move an Animal to another keeper's Enclosure, which changes its Owner (ADR 0065). #}
+                        <option value="{{ e.id }}" {% if e.id == animal.enclosure_id %}selected{% endif %}>{{ e.name }}{% if is_admin(request) and e.owner_name %} ({{ e.owner_name }}){% endif %}</option>
                         {% endfor %}
                     </select>
                 </label>
