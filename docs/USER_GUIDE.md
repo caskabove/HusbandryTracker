@@ -150,6 +150,11 @@ from Enclosure Settings. Every Room heading, Enclosure panel, and inner subsecti
 Plugs) has its own ▾ collapse toggle; your browser remembers which ones you've collapsed between
 visits. Care starts collapsed by default; Readings and Plugs start expanded.
 
+On an enclosure's own Admin page, every card (Photo, Enclosure Settings, Care, Sensors, Plugs,
+Notes, Animals, Plants) has a ☰ handle beside its title: drag it up or down to rearrange the page.
+Your browser remembers the order, and it applies to every enclosure. Once you've moved a card, a
+**Reset to default order** button appears at the bottom of the page to put them back.
+
 ### Forcing a fresh reading with "↻ Refresh"
 
 A Room or Enclosure with at least one Smart (Govee) Sensor of its own gets a small **"↻ Refresh"**

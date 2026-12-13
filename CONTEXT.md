@@ -12,6 +12,9 @@ _Avoid_: Tank, cage, habitat (use only when quoting a specific product/UI)
 **Enclosure Photo**:
 One optional photo of the Enclosure itself (the tank/tub/rack, not an Animal in it), uploaded from the Enclosure's own Admin page (Enclosure Settings) and shown full-width at the very top of that same page whenever one's been uploaded. One image per Enclosure — a new upload replaces whatever was there before, never a history/gallery. Stored on disk under `data/images/enclosures/` (just the filename on `enclosure.image_filename`), not as a database BLOB, so it's backed up/restored alongside `data/husbandrytracker.db` rather than inside it (see Backup). See Animal Photo for the per-Animal equivalent, and Dashboard Thumbnail for how one of the two shows up on the Dashboard.
 
+**Enclosure Card Order**:
+The top-to-bottom order of the cards on an Enclosure's own Admin page, rearranged by dragging a card's ☰ handle. Default: Enclosure Photo (when uploaded), Enclosure Settings, Care, Sensors, Plugs, Notes, Animals, then Plants (Bioactive only). Remembered per viewer in the browser (localStorage), not in the database, and one order applies to every Enclosure. A card the saved order doesn't name yet (a new Photo, Plants after turning Bioactive on) appears at its default spot. A **Reset to default order** button at the bottom of the page, shown only while the order differs from the default, clears the saved order.
+
 **Animal Photo**:
 One optional photo of an individual Animal, uploaded from the Animal's own Edit page and shown as a large thumbnail on that Animal's card on its Enclosure's own Admin page (see Animal). Same one-image-per-row, replace-not-version shape as Enclosure Photo, stored the same way under `data/images/animals/`.
 

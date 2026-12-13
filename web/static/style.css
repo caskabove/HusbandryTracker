@@ -1006,6 +1006,21 @@ a.pill:hover { opacity: 0.85; }
     display: block;
 }
 
+/* Enclosure Card Order (see CONTEXT.md: Enclosure Card Order) — the Enclosure page's cards, each
+   draggable by its ☰ handle (app.js: initEnclosureCardOrder()). The Photo has no title bar, so its
+   handle floats over the photo's top-left corner. */
+.enclosure-cards { display: flex; flex-direction: column; gap: 1.5rem; }
+.enclosure-card.dragging { opacity: 0.4; }
+.enclosure-card-title { display: flex; align-items: center; gap: 0.5rem; }
+.card-drag-handle { cursor: grab; color: var(--text-muted); font-size: 1rem; line-height: 1; padding: 0 0.15rem; }
+.card-drag-handle:active { cursor: grabbing; }
+.enclosure-photo-card { position: relative; }
+.enclosure-photo-card .card-drag-handle {
+    position: absolute; top: 0.5rem; left: 0.5rem;
+    background: var(--backdrop); color: var(--status-ink-light);
+    border-radius: 6px; padding: 0.3rem 0.45rem;
+}
+
 /* Animal cards (see grill-me decision: redesigned from a plain <table> into a card grid so there's
    room for a large Animal Photo thumbnail) — same grid shape as the Dashboard's own .panel-grid. */
 .animal-card-grid {
