@@ -11,7 +11,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from argon2 import PasswordHasher
-from argon2.exceptions import VerifyMismatchError
+from argon2.exceptions import InvalidHashError, VerifyMismatchError
 
 from db.db import get_connection
 
@@ -30,7 +30,8 @@ def hash_password(password: str) -> str:
 def verify_password(password: str, password_hash: str) -> bool:
     try:
         return _hasher.verify(password_hash, password)
-    except VerifyMismatchError:
+    except (VerifyMismatchError, InvalidHashError):
+        # InvalidHashError: a Guest Account whose owner hasn't set a password yet ("!").
         return False
 
 
@@ -47,8 +48,11 @@ def has_any_admin() -> bool:
 
 
 def list_users() -> list[dict]:
+    """The Admin and Keepers, for App Admin's Users card. Guest Accounts are left out: each is
+    managed by its own keeper on their Account page (see CONTEXT.md: Guest Account)."""
     with get_connection() as conn:
-        rows = conn.execute("SELECT * FROM user ORDER BY username COLLATE NOCASE").fetchall()
+        rows = conn.execute(
+            "SELECT * FROM user WHERE role != 'guest' ORDER BY username COLLATE NOCASE").fetchall()
     return [dict(row) for row in rows]
 
 
@@ -77,6 +81,8 @@ def create_user(username: str, password: str, role: str = "keeper") -> int:
         raise ValueError("Pick a valid role.")
     if role == "admin" and has_any_admin():
         raise ValueError("An install has exactly one Admin; hand the Admin role over instead.")
+    if username.lower().endswith("-guest"):
+        raise ValueError('Names ending in "-guest" are kept for Guest Accounts.')
     if len(password) < 8:
         raise ValueError("Password must be at least 8 characters.")
     with get_connection() as conn:
@@ -90,7 +96,18 @@ def create_user(username: str, password: str, role: str = "keeper") -> int:
             # Enclosures made before the first Admin existed (an upgraded install) have no Owner
             # yet; they're the Admin's (see CONTEXT.md: Enclosure; RHA-132).
             conn.execute("UPDATE enclosure SET owner_user_id = ? WHERE owner_user_id IS NULL", (cur.lastrowid,))
+        _create_guest_account(conn, cur.lastrowid, username)
         return cur.lastrowid
+
+
+def _create_guest_account(conn, owner_id: int, owner_username: str) -> None:
+    """Every Admin or Keeper comes with exactly one Guest Account, off and with no password until
+    its owner turns it on (see CONTEXT.md: Guest Account; RHA-133)."""
+    from db.migrations.m0037_guest_accounts import NO_PASSWORD, guest_username
+    conn.execute(
+        "INSERT INTO user (username, password_hash, role, is_active, guest_of_user_id) VALUES (?, ?, 'guest', 0, ?)",
+        (guest_username(conn, owner_username), NO_PASSWORD, owner_id),
+    )
 
 
 def set_user_active(user_id: int, is_active: bool) -> None:
@@ -109,8 +126,16 @@ def set_user_active(user_id: int, is_active: bool) -> None:
                 raise ValueError(f"This Keeper still owns {owned} Enclosure(s). "
                                  "Give them a new Owner before disabling the account.")
         conn.execute("UPDATE user SET is_active = ? WHERE id = ?", (int(is_active), user_id))
+        guest = None
+        if not is_active:
+            # Disabling a keeper also turns off their Guest Account (ADR 0065).
+            guest = conn.execute("SELECT id FROM user WHERE guest_of_user_id = ?", (user_id,)).fetchone()
+            if guest is not None:
+                conn.execute("UPDATE user SET is_active = 0 WHERE id = ?", (guest["id"],))
     if not is_active:
         delete_all_sessions_for_user(user_id)
+        if guest is not None:
+            delete_all_sessions_for_user(guest["id"])
 
 
 def set_user_theme(user_id: int, theme: str | None) -> None:
@@ -162,9 +187,12 @@ def get_session_user(token: str) -> dict | None:
     for a now-disabled user resolves to None without being deleted outright — re-enabling the
     account should not require logging in again."""
     with get_connection() as conn:
+        # A Guest Account's session also needs its keeper's account to be active.
         row = conn.execute(
             """SELECT u.* FROM session s JOIN user u ON u.id = s.user_id
-               WHERE s.token = ? AND u.is_active = 1""",
+               WHERE s.token = ? AND u.is_active = 1
+                 AND (u.guest_of_user_id IS NULL OR EXISTS (
+                      SELECT 1 FROM user o WHERE o.id = u.guest_of_user_id AND o.is_active = 1))""",
             (token,),
         ).fetchone()
         if row is None:
@@ -218,4 +246,43 @@ def list_owner_choices() -> list[dict]:
     """Active accounts that can own an Enclosure: the Admin and every active Keeper."""
     with get_connection() as conn:
         return [dict(row) for row in conn.execute(
-            "SELECT id, username, role FROM user WHERE is_active = 1 ORDER BY role = 'keeper', username COLLATE NOCASE")]
+            """SELECT id, username, role FROM user WHERE is_active = 1 AND role IN ('admin', 'keeper')
+               ORDER BY role = 'keeper', username COLLATE NOCASE""")]
+
+
+GUEST_MODES = ("read_only", "editable")
+
+
+def get_guest_account(owner_id: int) -> dict | None:
+    """The owner's Guest Account, with has_password (False until the owner first sets one)."""
+    from db.migrations.m0037_guest_accounts import NO_PASSWORD
+    with get_connection() as conn:
+        row = conn.execute("SELECT * FROM user WHERE guest_of_user_id = ?", (owner_id,)).fetchone()
+    if row is None:
+        return None
+    guest = dict(row)
+    guest["has_password"] = guest["password_hash"] != NO_PASSWORD
+    return guest
+
+
+def set_guest_account(owner_id: int, is_active: bool, guest_mode: str, new_password: str = "") -> None:
+    """Turns the owner's Guest Account on or off, sets Read-only or Editable, and optionally sets a
+    new password (see CONTEXT.md: Guest Account; RHA-133). Turning it off, or changing its
+    password, signs it out everywhere; changing the mode applies on the guest's next page."""
+    if guest_mode not in GUEST_MODES:
+        raise ValueError("Pick Read-only or Editable.")
+    if new_password and len(new_password) < 8:
+        raise ValueError("Password must be at least 8 characters.")
+    guest = get_guest_account(owner_id)
+    if guest is None:
+        raise ValueError("This account has no Guest Account.")
+    if is_active and not guest["has_password"] and not new_password:
+        raise ValueError("Set a password before turning your Guest Account on.")
+    with get_connection() as conn:
+        conn.execute("UPDATE user SET is_active = ?, guest_mode = ? WHERE id = ?",
+                     (int(is_active), guest_mode, guest["id"]))
+        if new_password:
+            conn.execute("UPDATE user SET password_hash = ? WHERE id = ?", (hash_password(new_password), guest["id"]))
+    if not is_active or new_password:
+        delete_all_sessions_for_user(guest["id"])
+

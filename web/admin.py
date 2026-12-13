@@ -751,6 +751,7 @@ def admin_log_enclosure_note(enclosure_id: int, note: str = Form(""), occurred_a
 
 @router.post("/enclosures/{enclosure_id}/notes/{note_id}/delete")
 def admin_delete_enclosure_note(enclosure_id: int, note_id: int):
+    own.require_entry("enclosure_note", note_id, "enclosure_id", enclosure_id)
     q.delete_enclosure_note(note_id, enclosure_id)
     return RedirectResponse(url=f"/admin/enclosures/{enclosure_id}#notes", status_code=303)
 

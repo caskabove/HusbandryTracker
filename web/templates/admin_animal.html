@@ -37,9 +37,10 @@
                     {% if genetics_line %}<span class="animal-card-genetics">{{ genetics_line }}</span>{% endif %}
                 </div>
             </div>
+            {# A Guest Account logs (if Editable) but never edits the Animal (RHA-133). #}
             <p>
-                <a href="#" onclick="openQuickLogDialog('quick-log-modal-{{ animal.id }}'); return false;">quick log</a> &middot;
-                <a href="/admin/animals/{{ animal.id }}/edit">edit</a>
+                {% if can_log(request) %}<a href="#" onclick="openQuickLogDialog('quick-log-modal-{{ animal.id }}'); return false;">quick log</a>{% endif %}
+                {% if can_edit(request) %}&middot; <a href="/admin/animals/{{ animal.id }}/edit">edit</a>{% endif %}
             </p>
         </section>
 
@@ -50,7 +51,7 @@
         <section class="admin-card" id="lineage">
             <h2>Lineage</h2>
             {{ lineage.tree(lineage_tree) }}
-            <p><a href="/admin/animals/{{ animal.id }}/edit#lineage">edit Lineage</a></p>
+            {% if can_edit(request) %}<p><a href="/admin/animals/{{ animal.id }}/edit#lineage">edit Lineage</a></p>{% endif %}
         </section>
         {% endif %}
 
@@ -109,7 +110,9 @@
         </section>
         {% endif %}
 
+        {% if can_log(request) %}
         {{ quick_log.quick_log_dialog(animal, animal_conditions, animal_condition_labels, shed_completeness, shed_completeness_labels, shed_stuck_locations, shed_stuck_location_labels, from_animal_page="1") }}
+        {% endif %}
 
         {# Image Lightbox (see CONTEXT.md: Animal Photo) — shared by this page's photo. #}
         <dialog id="image-lightbox" class="image-lightbox">

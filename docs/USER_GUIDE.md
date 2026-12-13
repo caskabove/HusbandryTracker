@@ -110,6 +110,30 @@ Room) first.
 **When a keeper leaves**, give each of their Enclosures a new Owner, then click **Disable** next
 to their account in **Admin → Users**. Accounts are never deleted, so their history stays.
 
+### A Guest Account for a pet-sitter
+
+Every account, the Admin's included, comes with one **Guest Account** for a pet-sitter or family
+helper. It's off until you turn it on. Open **Account**, and under **Guest Account**:
+
+1. Tick **Guest Account on**.
+2. Pick **Read-only** or **Editable**.
+3. Type a password (twice) and click **Save Guest Account**.
+
+Give the sitter the username shown there (your own name followed by `-guest`, like `sam-guest`)
+and that password.
+
+- The guest sees only **your** Enclosures, and only the Dashboard, Enclosures, your Animals, View
+  Data, Graphs, Account (just the Theme) and Help.
+- **Read-only** looks but changes nothing.
+- **Editable** can also log Feedings, Watering and cleaning, Quick Log entries (weight, shed,
+  condition), Enclosure and Plant notes, and Manual Sensor readings. It can correct or delete only
+  what it logged itself, and everything it logs shows **by** and the guest's name.
+- Neither kind can switch Plugs, change settings, add or remove Animals or devices, or reach
+  Devices, the wizards or Admin.
+
+When the sitter is done, untick **Guest Account on** and save: they're signed out everywhere. A
+new password signs them out too.
+
 **Lost a password?** There's no email-based reset — recovery always goes through a person, not an
 inbox:
 - **A Keeper forgot their password** — the Admin opens **Admin → Users**, clicks **Reset Password**

@@ -81,6 +81,9 @@
         </section>
         {% endif %}
 
+        {# Adding Enclosures and Animals, and the wizards: the Admin and Keepers, not a Guest
+           Account (RHA-133). #}
+        {% if can_edit(request) %}
         <section class="admin-card">
             <details>
                 <summary>+ Add Enclosure</summary>
@@ -150,9 +153,12 @@
                 View Data, same as any hand-logged entry.</p>
             <p><a href="/backfill/" class="button-link">+ Backfill Data</a></p>
         </section>
+        {% endif %}
     </main>
     {% include "_species_profile_data.html" %}
     <script src="/static/app.js?v={{ asset_version }}"></script>
+    {% if can_edit(request) %}
     <script>populateSpeciesProfileSelect(document.getElementById('add-enc-species-profile'), document.querySelector('select[name="enclosure_type"]').value);</script>
+    {% endif %}
 </body>
 </html>

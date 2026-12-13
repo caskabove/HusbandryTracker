@@ -245,3 +245,69 @@ def test_record_ownership_migration_gives_existing_enclosures_to_the_admin(tmp_p
         assert "logged_by_user_id" in {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
     conn.close()
 
+
+
+def test_guest_accounts_migration_gives_each_admin_and_keeper_a_guest(tmp_path):
+    """m0037 (RHA-133; ADR 0065): the user table gains the 'guest' Role, and every Admin and
+    Keeper gets one Guest Account, off and with no password. Idempotent; sessions survive."""
+    from db.migrations import m0037_guest_accounts
+    conn = sqlite3.connect(tmp_path / "old.db")
+    conn.executescript("""
+        CREATE TABLE user (
+            id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+            password_hash TEXT NOT NULL, role TEXT NOT NULL CHECK (role IN ('admin', 'keeper')),
+            is_active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            theme TEXT);
+        CREATE TABLE session (token TEXT PRIMARY KEY,
+            user_id INTEGER NOT NULL REFERENCES user(id) ON DELETE CASCADE);
+        INSERT INTO user (id, username, password_hash, role) VALUES
+            (1, 'boss', 'h', 'admin'), (2, 'sam', 'h', 'keeper'), (3, 'boss-guest', 'h', 'keeper');
+        INSERT INTO session VALUES ('tok', 2);
+    """)
+    with conn:
+        m0037_guest_accounts.migrate(conn)
+    with conn:
+        m0037_guest_accounts.migrate(conn)  # idempotent
+    guests = conn.execute(
+        "SELECT o.username, g.username, g.is_active, g.password_hash, g.guest_mode FROM user g "
+        "JOIN user o ON o.id = g.guest_of_user_id ORDER BY o.id").fetchall()
+    assert guests == [("boss", "boss-guest2", 0, "!", "read_only"), ("sam", "sam-guest", 0, "!", "read_only"),
+                      ("boss-guest", "boss-guest-guest", 0, "!", "read_only")]
+    assert conn.execute("SELECT user_id FROM session").fetchone() == (2,)
+    with pytest.raises(sqlite3.IntegrityError):  # a guest must belong to someone
+        conn.execute("INSERT INTO user (username, password_hash, role) VALUES ('x', 'h', 'guest')")
+    with pytest.raises(sqlite3.IntegrityError):  # and only one per account
+        conn.execute("INSERT INTO user (username, password_hash, role, guest_of_user_id) VALUES ('y', 'h', 'guest', 2)")
+    conn.close()
+
+
+def test_a_real_version_34_database_upgrades_through_the_roles_migrations(db_path):
+    """Regression: an install at schema version 34 (the last release before RHA-131) upgrades
+    through the roles migrations in one go. schema.sql is replayed after every migration, so nothing
+    in it may depend on a column a later migration adds (an index on user.guest_of_user_id once
+    broke exactly that). tests/fixtures/schema_v34.sql is db/schema.sql as of that release."""
+    fixture = Path(__file__).parent / "fixtures" / "schema_v34.sql"
+    conn = sqlite3.connect(db_path)
+    conn.executescript(fixture.read_text(encoding="utf-8"))
+    conn.executescript("""
+        INSERT INTO user (id, username, password_hash, role) VALUES (1, 'boss', 'h', 'admin'), (2, 'sam', 'h', 'user');
+        INSERT INTO session (token, user_id) VALUES ('tok', 2);
+        INSERT INTO room (id, name) VALUES (1, 'Rack');
+        INSERT INTO enclosure (id, name, room_id) VALUES (1, 'Tank', 1);
+        INSERT INTO care_event (enclosure_id, kind) VALUES (1, 'feeding');
+        PRAGMA user_version = 34;
+    """)
+    conn.close()
+
+    assert run_migrations() == LATEST_VERSION - 34
+
+    assert _version(db_path) == LATEST_VERSION
+    assert _query(db_path, "SELECT username, role FROM user WHERE role != 'guest' ORDER BY id") == [
+        ("boss", "admin"), ("sam", "keeper")]
+    assert _query(db_path, "SELECT username, is_active FROM user WHERE role = 'guest' ORDER BY id") == [
+        ("boss-guest", 0), ("sam-guest", 0)]
+    assert _query(db_path, "SELECT owner_user_id FROM enclosure") == [(1,)]
+    assert _query(db_path, "SELECT logged_by_user_id FROM care_event") == [(None,)]
+    assert _query(db_path, "SELECT user_id FROM session") == [(2,)]
+    assert _query(db_path, "PRAGMA foreign_key_check") == []
+

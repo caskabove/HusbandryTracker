@@ -32,7 +32,7 @@
         {% for kind in care_kinds %}
             {% if enclosure.care[kind].days_since is none %}{% set ns.unlogged = ns.unlogged + [kind] %}{% endif %}
         {% endfor %}
-        {% if ns.unlogged %}
+        {% if ns.unlogged and can_edit(request) %}
             {% set kind_labels = ns.unlogged | map('replace', '_', ' ') | map('capitalize') | list %}
             <dialog id="care-prompt-modal" class="care-prompt-modal">
                 <div class="care-prompt-header">
@@ -61,6 +61,7 @@
            an Animal's id) computed once by get_enclosure() (web/admin_queries.py) rather than
            fetched live on every Who switch — see openLogFeedingDialog()/onLogFeedingWhoChange()
            in app.js for the clear-then-refill behavior. #}
+        {% if can_log(request) %}
         <dialog id="log-feeding-modal" class="care-prompt-modal log-feeding-modal"
                 data-defaults='{{ enclosure.care.feeding.defaults_by_who | tojson }}'>
             <div class="care-prompt-header">
@@ -113,6 +114,7 @@
                 </div>
             </form>
         </dialog>
+        {% endif %}
 
         {# Enclosure Card Order (see CONTEXT.md: Enclosure Card Order) — every card below, and the
            Enclosure Photo, drags by its handle to reorder the page; app.js's
@@ -132,6 +134,7 @@
             </div>
             {% endif %}
 
+            {% if can_edit(request) %}
             <section class="admin-card enclosure-card" data-card-key="settings">
                 <h2 class="enclosure-card-title">{{ card_handle() }}Enclosure Settings</h2>
 
@@ -231,6 +234,7 @@
                     <button type="submit" class="danger">Delete Enclosure</button>
                 </form>
             </section>
+            {% endif %}
 
             <section class="admin-card enclosure-card" data-card-key="care" id="care-section">
                 <h2 class="enclosure-card-title">{{ card_handle() }}Care</h2>
@@ -266,7 +270,8 @@
                         </span>
                         {% endif %}
                         <div class="care-actions">
-                            {% if kind == "feeding" %}
+                            {% if not can_log(request) %}
+                            {% elif kind == "feeding" %}
                             {# Log Feeding Dialog (see CONTEXT.md: Log Feeding Dialog; ADR 0043) — all
                                four buttons open the one shared dialog below instead of submitting
                                directly. Today/Yesterday/2-days-ago lock its Date to that offset;
@@ -409,7 +414,7 @@
                                 {% endfor %}
                                 </div>
                                 {% endif %}
-                                {% if s.tracking_mode == "manual" %}
+                                {% if s.tracking_mode == "manual" and can_log(request) %}
                                 {# Hand-logged Reading (see CONTEXT.md: Reading) — same form as the dashboard's
                                    Log button, posted back to this page. One input per Target Range metric this
                                    Sensor actually tracks; temperature is entered in Fahrenheit and converted
@@ -459,17 +464,21 @@
                             <td>
                                 {# Show on Dashboard (see CONTEXT.md: Sensor) — auto-submits on change,
                                    same pattern as the Animals table's own quick toggle. #}
+                                {% if can_edit(request) %}
                                 <form method="post" action="/admin/sensors/{{ s.id }}/dashboard-visibility" class="inline-form">
                                     <input type="hidden" name="enclosure_id" value="{{ enclosure.id }}">
                                     <input type="checkbox" name="show_on_dashboard" value="true" onchange="this.form.submit()" {% if s.show_on_dashboard %}checked{% endif %} title="Show this Sensor's Reading on the Dashboard">
                                 </form>
+                                {% else %}{{ "yes" if s.show_on_dashboard else "no" }}{% endif %}
                             </td>
                             <td>
+                                {% if can_edit(request) %}
                                 <a href="/admin/sensors/{{ s.id }}/edit">edit</a> ·
                                 <form method="post" action="/admin/sensors/{{ s.id }}/delete" class="inline-form">
                                     <input type="hidden" name="enclosure_id" value="{{ enclosure.id }}">
                                     <button type="submit" class="danger-small">remove</button>
                                 </form>
+                                {% endif %}
                             </td>
                         </tr>
                     {% else %}
@@ -539,12 +548,14 @@
                             <td>
                                 {# Show on Dashboard (see CONTEXT.md: Plug) — auto-submits on change,
                                    same pattern as the Animals/Sensors tables' own quick toggle. #}
+                                {% if can_edit(request) %}
                                 <form method="post" action="/admin/plugs/{{ p.id }}/dashboard-visibility" class="inline-form">
                                     <input type="hidden" name="enclosure_id" value="{{ enclosure.id }}">
                                     <input type="checkbox" name="show_on_dashboard" value="true" onchange="this.form.submit()" {% if p.show_on_dashboard %}checked{% endif %} title="Show this Plug's current status on the Dashboard">
                                 </form>
+                                {% else %}{{ "yes" if p.show_on_dashboard else "no" }}{% endif %}
                             </td>
-                            <td><a href="/admin/plugs/{{ p.id }}/edit">edit</a></td>
+                            <td>{% if can_edit(request) %}<a href="/admin/plugs/{{ p.id }}/edit">edit</a>{% else %}<a href="/admin/plugs/{{ p.id }}/status">status</a>{% endif %}</td>
                         </tr>
                     {% else %}
                         <tr><td colspan="7" class="empty">No plugs assigned yet — add or assign one on <a href="/admin">Devices</a>.</td></tr>
@@ -560,10 +571,12 @@
                     <td>{{ entry.occurred_at }}</td>
                     <td class="note-text">{{ entry.note }}{% if entry.logged_by %} <span class="logged-by">&middot; by {{ entry.logged_by }}</span>{% endif %}</td>
                     <td>
+                        {% if can_edit(request) or (can_log(request) and entry.logged_by_user_id == request.state.user.id) %}
                         <form method="post" action="/admin/enclosures/{{ enclosure.id }}/notes/{{ entry.id }}/delete"
                               class="inline-form" onsubmit="return confirm('Delete this note? This cannot be undone.');">
                             <button type="submit" class="danger-small">delete</button>
                         </form>
+                        {% endif %}
                     </td>
                 </tr>
             {% endmacro %}
@@ -591,11 +604,13 @@
                     </table>
                 </details>
                 {% endif %}
+                {% if can_log(request) %}
                 <form method="post" action="/admin/enclosures/{{ enclosure.id }}/notes" class="admin-form">
                     <label>Note <textarea name="note" rows="3" placeholder="e.g. rearranged hides, started Baytril 0.1ml day 1 of 10" required></textarea></label>
                     <label>When <input type="datetime-local" name="occurred_at" title="Leave blank to log as now"></label>
                     <button type="submit">Add Note</button>
                 </form>
+                {% endif %}
             </section>
 
             <section class="admin-card enclosure-card" data-card-key="animals">
@@ -643,6 +658,7 @@
                             <span class="animal-card-species">{{ a.species_common }}{% if a.species_scientific %} <em>({{ a.species_scientific }})</em>{% endif %}</span>
                             <span class="animal-card-dob">DOB: {{ a.dob or "unknown" }}</span>
                             {% if a.genetics_line %}<span class="animal-card-genetics">{{ a.genetics_line }}</span>{% endif %}
+                            {% if can_edit(request) %}
                             <label class="animal-card-dashboard">
                                 {# Show on Dashboard (see CONTEXT.md: Animal) — auto-submits on change,
                                    same pattern as this page's other single-field quick toggles. #}
@@ -652,18 +668,23 @@
                                 </form>
                                 On Dashboard
                             </label>
+                            {% endif %}
                             <div class="animal-card-actions">
                                 {# Quick Log popup (see CONTEXT.md: Quick Log) — opens this Animal's own
                                    Growth & Condition / Shed Log cards (rendered below, outside the
                                    grid) without leaving this page; see app.js's
                                    openQuickLogDialog()/dismissQuickLogDialog(). #}
-                                <a href="#" onclick="openQuickLogDialog('quick-log-modal-{{ a.id }}'); return false;">quick log</a> ·
-                                <a href="/admin/animals/{{ a.id }}/edit">edit</a> ·
+                                {% if can_log(request) %}
+                                <a href="#" onclick="openQuickLogDialog('quick-log-modal-{{ a.id }}'); return false;">quick log</a>
+                                {% endif %}
+                                {% if can_edit(request) %}
+                                · <a href="/admin/animals/{{ a.id }}/edit">edit</a> ·
                                 <form method="post" action="/admin/animals/{{ a.id }}/delete" class="inline-form"
                                       {% if a.lineages_linking %}data-confirm="{{ a.name }} is a parent in {{ a.lineages_linking }} Lineage{{ '' if a.lineages_linking == 1 else 's' }}; {{ 'it' if a.lineages_linking == 1 else 'they' }}'ll keep a snapshot of {{ a.name }}. Remove {{ a.name }}?" onsubmit="return confirm(this.dataset.confirm);"{% endif %}>
                                     <input type="hidden" name="enclosure_id" value="{{ enclosure.id }}">
                                     <button type="submit" class="danger-small">remove</button>
                                 </form>
+                                {% endif %}
                             </div>
                         </div>
                     </div>
@@ -676,7 +697,7 @@
                    _quick_log_macro.html for the shared markup (also reused on the Animal's own page,
                    admin_animal.html). The hidden enclosure_id here is what admin.py's quick-log routes
                    (see _quick_log_redirect()) use to send the redirect back to this page. #}
-                {% for a in enclosure.animals %}
+                {% for a in enclosure.animals if can_log(request) %}
                     {{ quick_log.quick_log_dialog(a, animal_conditions, animal_condition_labels, shed_completeness, shed_completeness_labels, shed_stuck_locations, shed_stuck_location_labels, enclosure_id=enclosure.id) }}
                 {% endfor %}
             </section>
@@ -692,10 +713,12 @@
                             <td class="admin-table-primary">{{ p.name }}</td>
                             <td>{{ p.species or "—" }}</td>
                             <td>
+                                {% if can_edit(request) %}
                                 <form method="post" action="/admin/plants/{{ p.id }}/delete" class="inline-form">
                                     <input type="hidden" name="enclosure_id" value="{{ enclosure.id }}">
                                     <button type="submit" class="danger-small">remove</button>
                                 </form>
+                                {% endif %}
                             </td>
                         </tr>
                     {% else %}
@@ -703,6 +726,7 @@
                     {% endfor %}
                     </tbody>
                 </table>
+                {% if can_edit(request) %}
                 <details>
                     <summary>+ Add Plant</summary>
                     <form method="post" action="/admin/enclosures/{{ enclosure.id }}/plants" class="admin-form">
@@ -711,6 +735,7 @@
                         <button type="submit">Add Plant</button>
                     </form>
                 </details>
+                {% endif %}
 
                 <h3>Plant Health log</h3>
                 <table class="admin-table">
@@ -727,6 +752,7 @@
                     {% endfor %}
                     </tbody>
                 </table>
+                {% if can_log(request) %}
                 <form method="post" action="/admin/enclosures/{{ enclosure.id }}/plant-health" class="admin-form">
                     {% if enclosure.plants %}
                     <label>Plant
@@ -742,6 +768,7 @@
                     <label>When <input type="datetime-local" name="occurred_at" title="Leave blank to log as now"></label>
                     <button type="submit">Log</button>
                 </form>
+                {% endif %}
             </section>
             {% endif %}
         </div>

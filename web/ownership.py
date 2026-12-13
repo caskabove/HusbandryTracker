@@ -46,9 +46,14 @@ def current_user_id() -> int | None:
 
 def keeper_scope() -> int | None:
     """The user id to narrow by when the viewer is not the Admin; None means "see everything"
-    (the Admin, or no request at all)."""
+    (the Admin, or no request at all). A Guest Account sees its keeper's records, so it narrows by
+    that keeper, even when the keeper is the Admin (RHA-133)."""
     user = _viewer.get()
-    if user is None or user["role"] == "admin":
+    if user is None:
+        return None
+    if user["role"] == "guest":
+        return user["guest_of_user_id"]
+    if user["role"] == "admin":
         return None
     return user["id"]
 
@@ -160,13 +165,19 @@ def require_same_owner(enclosure_ids: list[int]) -> None:
 def entry_belongs(table: str, entry_id: int | str, parent_column: str, parent_id: int) -> bool:
     """Whether a logged entry (a Reading, Care Event, Animal Log row) sits under the parent named
     in the address — so a form can't edit another record's entry by its bare id."""
-    if table not in ("sensor_reading", "care_event", "animal_log") or parent_column not in (
+    if table not in ("sensor_reading", "care_event", "animal_log", "enclosure_note") or parent_column not in (
             "sensor_id", "enclosure_id", "animal_id"):
         raise ValueError("Unsupported entry table.")
     with get_connection() as conn:
-        row = conn.execute(f"SELECT 1 FROM {table} WHERE id = ? AND {parent_column} = ?",
+        row = conn.execute(f"SELECT logged_by_user_id FROM {table} WHERE id = ? AND {parent_column} = ?",
                            (int(entry_id), parent_id)).fetchone()
-    return row is not None
+    if row is None:
+        return False
+    # A guest corrects or deletes only entries it logged itself (CONTEXT.md: Guest Account).
+    user = _viewer.get()
+    if user is not None and user["role"] == "guest":
+        return row[0] == user["id"]
+    return True
 
 
 def require_entry(table: str, entry_id: int | str | None, parent_column: str, parent_id: int) -> None:

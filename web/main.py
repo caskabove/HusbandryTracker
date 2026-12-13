@@ -139,7 +139,7 @@ HELP_TOPICS: list[dict] = [
     {"slug": "enclosures", "title": "Enclosures", "summary": "The core unit — one per animal or tank, with its own Animals, Sensors, and Plugs."},
     {"slug": "plugs", "title": "Plugs", "summary": "Smart or manual outlets controlling heat, light, humidity, and more."},
     {"slug": "sensors", "title": "Sensors", "summary": "Tracking Temperature, Humidity, pH, and other metrics over time."},
-    {"slug": "accounts", "title": "Accounts and Login", "summary": "The Admin and Keepers, and how to recover a lost password."},
+    {"slug": "accounts", "title": "Accounts and Login", "summary": "The Admin, Keepers and Guest Accounts, and how to recover a lost password."},
 ]
 _HELP_TOPICS_BY_SLUG = {topic["slug"]: topic for topic in HELP_TOPICS}
 
@@ -182,7 +182,12 @@ def old_settings_page():
 
 @app.get("/account")
 def account_page(request: Request, notice: str | None = None, error: str | None = None):
+    user = getattr(request.state, "user", None)
+    # The keeper's own Guest Account card (CONTEXT.md: Guest Account; RHA-133); a guest itself
+    # sees only its Theme.
+    guest = auth_q.get_guest_account(user["id"]) if user and user["role"] != "guest" else None
     return templates.TemplateResponse(request, "account.html", {
+        "guest": guest,
         "themes": THEMES,
         "default_swatch": DEFAULT_SWATCH,
         "current_theme": theme_for_request(request),
@@ -202,6 +207,23 @@ def account_set_theme(request: Request, theme: str = Form("")):
         return RedirectResponse(url=f"/account?error={quote(str(exc))}", status_code=303)
     label = THEMES[theme]["label"] if theme else "Default"
     return RedirectResponse(url=f"/account?notice={quote(f'Theme set to {label}.')}", status_code=303)
+
+
+@app.post("/account/guest")
+def account_set_guest(request: Request, is_active: bool = Form(False), guest_mode: str = Form("read_only"),
+                      new_password: str = Form(""), confirm_password: str = Form("")):
+    """The keeper's own Guest Account: on or off, Read-only or Editable, and its password (see
+    CONTEXT.md: Guest Account; RHA-133). A guest can't reach this (web/auth.py's allow-list)."""
+    user = request.state.user
+    if new_password != confirm_password:
+        return RedirectResponse(url=f"/account?error={quote('Passwords do not match.')}#guest", status_code=303)
+    try:
+        auth_q.set_guest_account(user["id"], is_active, guest_mode, new_password)
+    except ValueError as exc:
+        return RedirectResponse(url=f"/account?error={quote(str(exc))}#guest", status_code=303)
+    auth_q.log_audit("guest_account_changed", actor_user_id=user["id"],
+                     detail=f"{'on' if is_active else 'off'}, {guest_mode}{', new password' if new_password else ''}")
+    return RedirectResponse(url=f"/account?notice={quote('Guest Account saved.')}#guest", status_code=303)
 
 
 async def _refresh_smart_sensors(column: str, entity_id: int) -> str | None:

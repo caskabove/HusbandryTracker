@@ -92,5 +92,9 @@ def install(templates) -> None:
     templates.env.globals["logo_url"] = logo_url
     # Not theme-related, but every router's templates need it and this is the one hook they all
     # call: is_admin(request) lets a page hide what only the Admin may do (see web/auth.py).
-    from web.auth import is_admin
+    from web.auth import can_edit, can_log, is_admin, is_guest
     templates.env.globals["is_admin"] = is_admin
+    # Guest Accounts (RHA-133): can_edit is False for any guest, can_log only for an Editable one.
+    templates.env.globals["is_guest"] = is_guest
+    templates.env.globals["can_edit"] = can_edit
+    templates.env.globals["can_log"] = can_log

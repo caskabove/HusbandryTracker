@@ -23,7 +23,7 @@
                 {% for food in recent_foods %}<option value="{{ food }}">{% endfor %}
             </datalist>
             {% endif %}
-            {% if editable %}
+            {% if editable and can_log(request) %}
             <form method="post" action="{{ post_action }}" class="admin-form">
                 <input type="hidden" name="action" value="add">
                 <label>Date
@@ -118,6 +118,8 @@
 
             <ul class="view-data-entry-list">
                 {% for e in entries %}
+                {# A Guest Account corrects or deletes only entries it logged itself (RHA-133). #}
+                {% set correctable = can_edit(request) or (can_log(request) and e.logged_by_user_id == request.state.user.id) %}
                 <li class="view-data-entry">
                     {% if row_type == "reading" %}
                     {% set shown = e.value|c_to_f if metric.converts_f_c else e.value %}
@@ -125,6 +127,7 @@
                     {% if editable %}
                     <details class="view-data-edit">
                         <summary>{{ e.date }} {{ e.time|clock_12h }} &mdash; {{ text|safe }}</summary>
+                        {% if correctable %}
                         <form method="post" action="{{ post_action }}" class="log-form">
                             <input type="hidden" name="action" value="update">
                             <input type="hidden" name="entry_id" value="{{ e.id }}">
@@ -137,6 +140,7 @@
                             <input type="hidden" name="entry_id" value="{{ e.id }}">
                             <button type="submit" class="danger-small">Delete</button>
                         </form>
+                        {% endif %}
                     </details>
                     {% else %}
                     <span>{{ e.date }} {{ e.time|clock_12h }} &mdash; {{ text|safe }}</span>
@@ -151,6 +155,7 @@
                             {{ e.date }} {{ e.time|clock_12h }}{% if e.note %} &mdash; {{ e.note }}{% endif %}{% if e.animal_name %} &mdash; {{ e.animal_name }}{% endif %}{% if e.logged_by %} <span class="logged-by">&middot; by {{ e.logged_by }}</span>{% endif %}
                             {% endif %}
                         </summary>
+                        {% if correctable %}
                         <form method="post" action="{{ post_action }}" class="log-form">
                             <input type="hidden" name="action" value="update">
                             <input type="hidden" name="entry_id" value="{{ e.id }}">
@@ -194,12 +199,14 @@
                             <input type="hidden" name="entry_id" value="{{ e.id }}">
                             <button type="submit" class="danger-small">Delete</button>
                         </form>
+                        {% endif %}
                     </details>
 
                     {% elif row_type == "animal_metric" %}
                     {% set text = ("%." ~ decimals ~ "f")|format(e.value) ~ unit %}
                     <details class="view-data-edit">
                         <summary>{{ e.date }} {{ e.time|clock_12h }} &mdash; {{ text|safe }}</summary>
+                        {% if correctable %}
                         <form method="post" action="{{ post_action }}" class="log-form">
                             <input type="hidden" name="action" value="update">
                             <input type="hidden" name="entry_id" value="{{ e.id }}">
@@ -211,6 +218,7 @@
                             <input type="hidden" name="entry_id" value="{{ e.id }}">
                             <button type="submit" class="danger-small">Delete</button>
                         </form>
+                        {% endif %}
                     </details>
 
                     {% elif row_type == "animal_condition" %}
@@ -218,6 +226,7 @@
                         <summary>
                             {{ e.date }} {{ e.time|clock_12h }} &mdash; {{ animal_condition_labels[e.condition] }}{% if e.note %} &mdash; {{ e.note }}{% endif %}
                         </summary>
+                        {% if correctable %}
                         <form method="post" action="{{ post_action }}" class="log-form">
                             <input type="hidden" name="action" value="update">
                             <input type="hidden" name="entry_id" value="{{ e.id }}">
@@ -234,6 +243,7 @@
                             <input type="hidden" name="entry_id" value="{{ e.id }}">
                             <button type="submit" class="danger-small">Delete</button>
                         </form>
+                        {% endif %}
                     </details>
 
                     {% elif row_type == "plug_status" %}

@@ -57,12 +57,20 @@ CREATE TABLE IF NOT EXISTS user (
     id              INTEGER PRIMARY KEY,
     username        TEXT NOT NULL UNIQUE COLLATE NOCASE,
     password_hash   TEXT NOT NULL,
-    role            TEXT NOT NULL CHECK (role IN ('admin', 'keeper')),  -- exactly one active 'admin' (ADR 0065)
+    role            TEXT NOT NULL CHECK (role IN ('admin', 'keeper', 'guest')),  -- exactly one active 'admin' (ADR 0065)
     is_active       INTEGER NOT NULL DEFAULT 1,
     created_at      TEXT NOT NULL DEFAULT (datetime('now')),
     -- The user's color Theme slug (see web/theme.py, CONTEXT.md: Theme; RHA-118). NULL = Default.
     -- No CHECK: the list of Themes lives in code, and an unknown slug just renders as Default.
-    theme           TEXT
+    theme           TEXT,
+    -- Guest Account (see CONTEXT.md: Guest Account; ADR 0065; RHA-133): a 'guest' row belongs to
+    -- exactly one Admin or Keeper and sees only that account's records. is_active is its on/off
+    -- switch; guest_mode is meaningful only on a guest row. UNIQUE (NULLs never clash): at most one
+    -- Guest Account per account. Kept in the column, not a separate index, because this file is
+    -- replayed after every migration, including on databases from before this column existed.
+    guest_of_user_id INTEGER UNIQUE REFERENCES user(id),
+    guest_mode      TEXT NOT NULL DEFAULT 'read_only' CHECK (guest_mode IN ('read_only', 'editable')),
+    CHECK ((role = 'guest') = (guest_of_user_id IS NOT NULL))
 );
 
 -- A logged-in session, keyed by the random token stored (HttpOnly, SameSite=Lax) in the browser's
@@ -89,7 +97,7 @@ CREATE TABLE IF NOT EXISTS audit_log (
     ip_address          TEXT,
     action              TEXT NOT NULL,  -- login_success | login_failed | logout | user_created |
                                          -- user_disabled | user_enabled | user_role_changed | admin_handed_over |
-                                         -- owner_changed | admin_changed_keeper_record |
+                                         -- owner_changed | admin_changed_keeper_record | guest_account_changed |
                                          -- password_reset | password_reset_tray
     detail              TEXT
 );

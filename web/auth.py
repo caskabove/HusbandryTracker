@@ -65,6 +65,61 @@ ADMIN_ONLY_ROUTES = [
 ]
 
 
+# Guest Accounts (see CONTEXT.md: Guest Account; ADR 0065; RHA-133) get an allow-list rather than a
+# deny-list, so a page added later stays closed to guests until someone decides it shouldn't be.
+# What a guest sees is still narrowed to its keeper's records by web/ownership.py.
+_GUEST_PAGES = [re.compile(pattern) for pattern in (
+    r"/", r"/admin/enclosures", r"/admin/enclosures/\d+", r"/admin/enclosures/\d+/(data|graphs)",
+    r"/admin/enclosures/\d+/care-events/[a-z_]+",
+    r"/admin/animals/\d+", r"/admin/animals/\d+/log/condition", r"/admin/animals/\d+/log/metric/[a-z_]+",
+    r"/admin/sensors/\d+/readings/[a-z_]+",
+    r"/admin/plugs/\d+/status", r"/admin/plugs/\d+/telemetry/[a-z_]+",
+    r"/admin/rooms/\d+", r"/admin/rooms/\d+/(data|graphs)",
+    r"/account", r"/settings", r"/help", r"/help/[a-z0-9-]+", r"/guide", r"/about",
+)]
+# Every guest, Read-only or not: its own Theme, and logging out.
+_GUEST_ACCOUNT_ACTIONS = [re.compile(pattern) for pattern in (r"/account/theme", r"/logout")]
+# An Editable guest also logs what a caretaker needs. Correcting or deleting an entry is further
+# limited to the guest's own entries (web/ownership.py's require_entry).
+_GUEST_LOG_ACTIONS = [re.compile(pattern) for pattern in (
+    r"/admin/enclosures/\d+/care-events/(feeding|watering|spot_clean|deep_clean)",
+    r"/admin/enclosures/\d+/care-events/(feeding|watering|spot_clean|deep_clean)/entries",
+    r"/admin/enclosures/\d+/notes", r"/admin/enclosures/\d+/notes/\d+/delete",
+    r"/admin/enclosures/\d+/plant-health",
+    r"/admin/animals/\d+/log-(weight|length|count|condition|shed)",
+    r"/admin/animals/\d+/log/condition/entries", r"/admin/animals/\d+/log/metric/[a-z_]+/entries",
+    r"/admin/sensors/\d+/readings", r"/sensors/\d+/readings", r"/admin/sensors/\d+/readings/[a-z_]+/entries",
+)]
+
+
+def guest_allowed(user: dict, method: str, path: str) -> bool:
+    if method in ("GET", "HEAD"):
+        return any(p.fullmatch(path) for p in _GUEST_PAGES)
+    if method != "POST":
+        return False
+    if any(p.fullmatch(path) for p in _GUEST_ACCOUNT_ACTIONS):
+        return True
+    return user["guest_mode"] == "editable" and any(p.fullmatch(path) for p in _GUEST_LOG_ACTIONS)
+
+
+def is_guest(request: Request | None) -> bool:
+    """Jinja global too (web/theme.py), so pages hide what a guest can't use."""
+    user = getattr(getattr(request, "state", None), "user", None) if request is not None else None
+    return user is not None and user["role"] == "guest"
+
+
+def can_edit(request: Request | None) -> bool:
+    """Whether the viewer may change things beyond logging: the Admin or a Keeper. Jinja global."""
+    return not is_guest(request)
+
+
+def can_log(request: Request | None) -> bool:
+    """Whether the viewer may log care, notes and readings: anyone but a Read-only guest. Jinja
+    global."""
+    user = getattr(getattr(request, "state", None), "user", None) if request is not None else None
+    return user is None or user["role"] != "guest" or user["guest_mode"] == "editable"
+
+
 def is_admin_only(method: str, path: str) -> bool:
     if path.startswith(ADMIN_ONLY_PREFIXES):
         return True
@@ -115,6 +170,9 @@ class AuthMiddleware(BaseHTTPMiddleware):
             if request.method == "GET":
                 return RedirectResponse(url=f"/login?next={path}", status_code=303)
             return RedirectResponse(url="/login", status_code=303)
+
+        if user["role"] == "guest" and not guest_allowed(user, request.method, path):
+            return PlainTextResponse("Not available to a Guest Account.", status_code=403)
 
         if user["role"] != "admin" and is_admin_only(request.method, path):
             # A plain Response, not raise HTTPException: this middleware sits outside Starlette's
