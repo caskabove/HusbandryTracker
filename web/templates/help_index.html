@@ -26,6 +26,13 @@
                 {% endfor %}
             </ul>
         </section>
+        {# About (folded into Help, RHA-131): which version is installed. #}
+        <section class="admin-card view-data-section" id="about">
+            <h2>About Husbandry Tracker</h2>
+            <p>Version <strong class="app-version">{{ app_version }}</strong></p>
+            <p class="help-text">Check the <a href="{{ releases_url }}" target="_blank" rel="noopener">releases page</a> for newer versions, and include the version above when asking for help.</p>
+            <p class="help-text">Free software, licensed under the GNU Affero General Public License v3.</p>
+        </section>
     </main>
 </body>
 </html>

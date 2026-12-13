@@ -10,7 +10,7 @@
     <header class="page-header">
         <img src="{{ logo_url() }}?v={{ asset_version }}" alt="CaskAbove Chameleons" class="header-logo">
         <h1>Add a New Pet</h1>
-        <nav><a href="/admin/app">Cancel</a></nav>
+        <nav><a href="/admin/enclosures">Cancel</a></nav>
     </header>
 
     <main class="admin-main">
@@ -19,7 +19,7 @@
             <p class="setup-intro">
                 A new pet needs a Room and an Enclosure (the tank, tub, or rack tray it actually
                 lives in) before it can be added. If you've already got a Room for it, use that —
-                otherwise skip straight to the Enclosure, or create a new Room first.
+                otherwise skip straight to the Enclosure{% if is_admin(request) %}, or create a new Room first{% endif %}.
             </p>
             <h2>Step 1 of 5 — Room</h2>
 
@@ -36,6 +36,8 @@
             </form>
             {% endif %}
 
+            {# Only the Admin creates a Room (see CONTEXT.md: Room; ADR 0065). #}
+            {% if is_admin(request) %}
             <details {% if not rooms %}open{% endif %}>
                 <summary>+ Create a new Room</summary>
                 <form id="add-pet-room-form" method="post" action="/add-pet/rooms" class="admin-form">
@@ -43,6 +45,7 @@
                     <button type="submit">Create Room</button>
                 </form>
             </details>
+            {% endif %}
 
             <p><a href="/add-pet/enclosure" class="button-link" onclick="return onWizardContinueClick(event, 'add-pet-room-form', 'Room', 'Create Room')">Skip — no Room, just the Enclosure</a></p>
         </section>

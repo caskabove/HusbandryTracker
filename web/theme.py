@@ -90,3 +90,7 @@ def install(templates) -> None:
     """Every router has its own Jinja2Templates instance, so each one calls this."""
     templates.env.globals["html_theme_attr"] = html_theme_attr
     templates.env.globals["logo_url"] = logo_url
+    # Not theme-related, but every router's templates need it and this is the one hook they all
+    # call: is_admin(request) lets a page hide what only the Admin may do (see web/auth.py).
+    from web.auth import is_admin
+    templates.env.globals["is_admin"] = is_admin

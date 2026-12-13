@@ -3,14 +3,14 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Husbandry Tracker - Settings</title>
+    <title>Husbandry Tracker - Account</title>
     <link rel="stylesheet" href="/static/style.css?v={{ asset_version }}">
 </head>
 <body>
     <header class="page-header">
         <img src="{{ logo_url() }}?v={{ asset_version }}" alt="CaskAbove Chameleons" class="header-logo">
-        <h1>Settings</h1>
-        {% set nav_current = "settings" %}{% include "_nav.html" %}
+        <h1>Account</h1>
+        {% set nav_current = "account" %}{% include "_nav.html" %}
     </header>
 
     <main class="guide-main">
@@ -23,7 +23,7 @@
                stay the same in every Theme. The swatch colors below are preview data, not UI
                chrome, which is why they're inline rather than read from the stylesheet. #}
             <p class="help-text">Applies to every page, on every device you log in on. Status colors (in range, warning, out of range) look the same in every theme.</p>
-            <form method="post" action="/settings/theme" class="admin-form theme-picker">
+            <form method="post" action="/account/theme" class="admin-form theme-picker">
                 {% macro theme_option(slug, label, description, swatch) %}
                 <label class="theme-option">
                     <input type="radio" name="theme" value="{{ slug }}" {% if (current_theme or "") == slug %}checked{% endif %}>

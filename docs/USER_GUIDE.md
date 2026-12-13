@@ -77,25 +77,27 @@ everything: other people's accounts, devices, and app settings. From then on, ev
 that username and password — including on this same computer, since logging in once doesn't skip
 it for later visits.
 
-An admin can add more accounts later from **Admin → Users**, either as another Admin or as a plain
-**User**, who can use the dashboard and log care the same way but can't reach device setup or app
-settings.
+The Admin can add more accounts later from **Admin → Users**. Every account added there is a
+**Keeper**: they look after Enclosures, Animals, Sensors and Plugs and log care, but can't change
+Rooms, Plugins, App Settings or accounts. There is only ever one Admin; to pass the job on, click
+**Make Admin** next to a Keeper and you become a Keeper yourself. Each person's menu shows only what
+they can use, so a Keeper has no **Admin** link. (For now every Keeper still sees every Enclosure;
+keeping each keeper's records separate is coming in a later release.)
 
 **Lost a password?** There's no email-based reset — recovery always goes through a person, not an
 inbox:
-- **A User forgot their password** — an Admin opens **Admin → Users**, clicks **Reset Password**
+- **A Keeper forgot their password** — the Admin opens **Admin → Users**, clicks **Reset Password**
   next to that account, and hands them the new password directly. This also signs that account out
   everywhere it was logged in.
-- **An Admin forgot their password** (and there's no other Admin around to reset it for them) —
-  right-click the tray icon and choose **Reset Admin Password**. Pick the account from the list of
-  active admins it shows you, and it generates a one-time password on the spot — written down and
+- **The Admin forgot their password** — right-click the tray icon and choose **Reset Admin
+  Password**. It generates a one-time password on the spot — written down and
   shown once, since it isn't saved anywhere after that.
 
 See [Help → Accounts and Login](/help/accounts) for a visual walkthrough of both.
 
 ### Choosing a color theme
 
-Every account can pick its own color theme: click **Settings** in the menu, choose one, and click
+Every account can pick its own color theme: click **Account** in the menu, choose one, and click
 **Save Theme**. The choice is saved to your account, so it follows you to any computer or phone you
 log in on, and doesn't change anyone else's view. The options are **Default** (the original blue),
 **Forest**, **Ocean Reef**, **Planted Tank**, **Desert** (the only light theme) and **Jungle**.
@@ -186,11 +188,10 @@ earlier rather than right now; leave it blank to log it as now.
 
 ## 4. Setting Up Your First Enclosure
 
-Everything below happens on the **Admin** side of the app — click **Rooms and Enclosures**,
-**Plugs and Sensors**, or **Admin** in the top navigation bar (not **Dashboard**, which is
-view-only). Creating a new Room, Enclosure, Sensor, Plug, or Plug Group always starts on
-**Admin** (`/admin/app`) — **Rooms and Enclosures** and **Plugs and Sensors** are where you browse,
-edit, and manage what already exists.
+Everything below happens on **Enclosures** and **Devices** in the top navigation bar. Each "Add"
+form sits next to the list it adds to: Rooms, Enclosures and Animals on **Enclosures**; Sensors,
+Plugs and Plug Groups on **Devices**. **Enclosures** also has **Add New Pet**, which walks through
+all of it in one guided pass. Only the Admin can add or change a Room.
 
 ### 4.1 (Optional) Create a Room first
 
@@ -200,13 +201,13 @@ as you go rather than coming back later. If you only have one or two enclosures 
 ambient sensor between them, feel free to skip this and come back to [Section
 7](#7-rooms-light-schedules-and-fallback-sensors) later — a Room is entirely optional.
 
-1. Go to **Admin** (`/admin/app`).
-2. Fill out **"+ Add Room"** — just a name (e.g. "Reptile Rack") — and click **Create**. This takes
-   you to **Rooms and Enclosures**, where your new Room now shows.
+1. Go to **Enclosures** (Admin only — a Keeper doesn't see this form).
+2. Fill out **"+ Add Room"** — just a name (e.g. "Reptile Rack") — and click **Create**. Your new
+   Room now shows in the **Rooms** list.
 
 ### 4.2 Add an Enclosure
 
-1. Go to **Admin** (`/admin/app`).
+1. Go to **Enclosures**.
 2. Fill out the **"+ Add Enclosure"** form:
    - **Name** — whatever you call the tank (e.g. "Gargoyl", "The Cape").
    - **Enclosure Type** — **Basic** (snake/lizard/tortoise/insect — the default), **Freshwater**,
@@ -225,7 +226,7 @@ ambient sensor between them, feel free to skip this and come back to [Section
      actually care for that animal (a snake might be fed weekly; a small gecko might need feeding
      every 2–3 days).
 3. Click **Create** — it takes you straight to that enclosure's own Admin page, where Care logging
-   and Schedules happen (Animals and Sensors, below, are added from the main **Admin** page instead).
+   and Schedules happen (Animals are added from **Enclosures** and Sensors from **Devices**, below).
 
 A new enclosure lands in "Ungrouped" on the dashboard until you give it a Room — see [Section
 7](#7-rooms-light-schedules-and-fallback-sensors) for how, or just drag its dashboard panel onto a
@@ -233,7 +234,7 @@ Room later.
 
 ### 4.3 Add an Animal to It
 
-On **Admin**, fill out the **"Add Animal"** form: pick this Enclosure, then its name, common
+On **Enclosures**, fill out the **"+ Add Animal"** form: pick this Enclosure, then its name, common
 species name, scientific name (optional), and date of birth (exact date, or just a year-month like
 `2024-05` if you don't know the exact day). Click **Create**, which takes you back to the
 enclosure's own page.
@@ -249,7 +250,7 @@ the warm side and one on the cool side, each with its own label and target range
 
 #### Smart Sensor (Govee)
 
-1. On **Admin**, in the **"Add Sensor"** form, leave **Tracking Mode** on **Smart**, and pick this
+1. On **Devices**, in the **"Add Sensor"** form, leave **Tracking Mode** on **Smart**, and pick this
    Enclosure under **Belongs to**.
 2. Click **Discover Devices**, next to the MAC address field. Wait about 20 seconds while it
    listens for nearby Govee sensors — put the Govee Home app in the foreground on your phone too,
@@ -274,7 +275,7 @@ it — open that Sensor's **Edit** page, switch **Tracking Mode** to **Smart**, 
 For a spot-check tool with no Bluetooth of its own (an infrared thermometer, a moisture meter, a
 water test strip):
 
-1. On **Admin**, in the **"Add Sensor"** form, set **Tracking Mode** to **Manual**, and pick this
+1. On **Devices**, in the **"Add Sensor"** form, set **Tracking Mode** to **Manual**, and pick this
    Enclosure under **Belongs to** — its own Target Range/Volatility fields show once you do.
 2. Give it a label.
 3. Set a target range (**min *and* max**) on whichever metric it measures — this is required for a
@@ -294,10 +295,10 @@ a Manual Sensor for now).
 
 ### 4.5 Add a Plug
 
-Unlike Animals/Sensors (added from the Enclosure or Room they belong to), Plugs are added from
-**Admin** (`/admin/app`), in its own **"Add Plug"** card — a Plug can belong to more than one
-place, which is why it lives at the top level rather than nested under one Enclosure. Once created,
-it shows up in the **"Plugs"** card on **Plugs and Sensors** (`/admin`).
+Plugs are added on **Devices** (`/admin`), in its **"Add Plug"** card — a Plug can belong to more
+than one Enclosure, which is why it lives at the top level rather than nested under one Enclosure.
+Once created, it shows up in the **"Plugs"** card on that same page. Only the Admin can put a Plug
+on a Room.
 
 Every Plug is either **Smart** (a real Tuya-controlled Gosund plug, read automatically) or
 **Manual** (no smart device — e.g. a light on a mechanical timer); pick which one in the **"Add
@@ -319,7 +320,7 @@ Bluetooth broadcast — see **Discover Devices** above), a Tuya plug's **device 
 key** are kept in Tuya's cloud, so you fetch them once with a free community tool and import them
 as a **Key File**:
 
-1. On the **Admin** page, find the **Plugins** card and click **Settings** next to **Tuya / Gosund
+1. On the **Admin** page (Admin only), find the **Plugins** card and click **Settings** next to **Tuya / Gosund
    Smart Plugs** (click **Activate** if it's Inactive).
 2. Follow the numbered steps in its **Devices** section: start the tool with the command shown
    (needs Docker Desktop), sign in by scanning the QR code on your computer screen with the Smart
@@ -403,7 +404,7 @@ the physical plug. A Plug lands back in Unassigned on its own if it ever loses i
 
 ### 4.6 Turning a Plug On or Off by Hand
 
-Open a Plug's own edit page (from Plugs and Sensors' or an Enclosure's Plugs list) or, for a
+Open a Plug's own edit page (from Devices' or an Enclosure's Plugs list) or, for a
 Room-owned Plug, go to that Room's own **Schedules** card — either way you'll find **Turn On** /
 **Turn Off** buttons. Clicking one sends the command right away (no confirmation dialog), useful
 for reacting quickly to an alert or just checking a bulb works.
@@ -495,8 +496,8 @@ Settings, at the top of the enclosure's page) if you don't see it.
 A **Room** groups Enclosures that share a physical space (e.g. "Living Room", "Reptile Rack"). It's
 optional — an Enclosure with no Room behaves exactly as before.
 
-On **Admin**, fill out the **"+ Add Room"** form (just a name), which takes you to **Rooms and
-Enclosures**. Click into the new Room's own page to add:
+The Admin fills out the **"+ Add Room"** form on **Enclosures** (just a name). Click into the new
+Room's own page to add:
 
 - **Sensors** — its own ambient Sensor(s) (Smart or Manual, same forms as an Enclosure's), for
   measuring the room as a whole rather than any one tank.
@@ -523,10 +524,10 @@ If you have a multi-outlet Tuya power strip — several independently-switched r
 physical device and one "master" on/off button — a **Plug Group** gives its outlets a shared
 identity in the UI instead of a handful of unrelated-looking Plug rows.
 
-Its member outlets show on **Plugs and Sensors**, in the **"Plug Groups"** card above the plain
+Its member outlets show on **Devices**, in the **"Plug Groups"** card above the plain
 "Plugs" card.
 
-**Creating one**: on **Admin**, fill out **"+ Add Plug Group"** — a name, **Belongs to** (same Enclosure/Room
+**Creating one**: on **Devices**, fill out **"+ Add Plug Group"** — a name, **Belongs to** (same Enclosure/Room
 choice as any Plug), and the strip's one shared Tuya device ID/local key/IP. Today there's one
 layout to choose from: 3 independently-switched relay outlets, 1 USB outlet, and 3 always-on
 outlets with no relay at all (hardwired straight to mains). Each outlet gets a pre-filled, fully
@@ -603,7 +604,7 @@ app:
    password-protected, so something like `husbandrytracker-yourname-4821` is safer than plain
    `husbandrytracker`). This is like a private radio channel: whoever subscribes to the same topic
    name gets the same notifications.
-3. On **Admin**, in the **Settings** card, enter:
+3. On **Admin**, in the **App Settings** card, enter:
    - **ntfy Server URL**: `https://ntfy.sh` (unless you're self-hosting your own ntfy server)
    - **ntfy Topic**: the exact topic name you subscribed to
    - **Alert Debounce (minutes)**: how long a problem has to persist before you're notified
@@ -624,7 +625,7 @@ Separately from Send Alert, a Smart Plug's own edit page shows its **Detected Sc
 actual on-time and off-time Husbandry Tracker has observed from watching it, once it's seen at
 least one full on/off cycle (until then it says "no data yet," which is expected, not an error).
 If the Detected times drift from the Target Schedule you declared by more than the **Schedule
-Drift Threshold** (an app-wide setting in Admin's Settings card, default 15 minutes),
+Drift Threshold** (an app-wide setting in Admin's App Settings card, default 15 minutes),
 the drifting time shows in red with a **Timer Warning** pill, visible there and wherever that Plug
 is listed. Click **Clear warning** once you've acknowledged it — it goes neutral again until the
 schedule drifts to a genuinely different time.

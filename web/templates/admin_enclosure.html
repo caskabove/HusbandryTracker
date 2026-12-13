@@ -464,7 +464,7 @@
                             </td>
                         </tr>
                     {% else %}
-                        <tr><td colspan="7" class="empty">No sensors registered — add one on <a href="/admin/app">Admin</a>.</td></tr>
+                        <tr><td colspan="7" class="empty">No sensors registered — add one on <a href="/admin">Devices</a>.</td></tr>
                     {% endfor %}
                     </tbody>
                 </table>
@@ -538,7 +538,7 @@
                             <td><a href="/admin/plugs/{{ p.id }}/edit">edit</a></td>
                         </tr>
                     {% else %}
-                        <tr><td colspan="7" class="empty">No plugs assigned yet — add or assign one on <a href="/admin/app">Admin</a>.</td></tr>
+                        <tr><td colspan="7" class="empty">No plugs assigned yet — add or assign one on <a href="/admin">Devices</a>.</td></tr>
                     {% endfor %}
                     </tbody>
                 </table>
@@ -658,7 +658,7 @@
                         </div>
                     </div>
                 {% else %}
-                    <p class="empty">No animals registered — add one on <a href="/admin/app">Admin</a>.</p>
+                    <p class="empty">No animals registered — add one with <a href="/admin/enclosures#add-animal">Add Animal</a> on Enclosures.</p>
                 {% endfor %}
                 </div>
 

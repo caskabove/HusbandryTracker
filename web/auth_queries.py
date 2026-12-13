@@ -38,7 +38,7 @@ def has_any_admin() -> bool:
     """True once at least one active admin exists — the first-run gate AuthMiddleware checks on
     every request (see web/auth.py). Derived live from table state, same "no persisted flag"
     shape as admin_queries.is_fresh_install(); safe to recompute because set_user_active() and
-    set_user_role() below never let the active-admin count reach zero once it's above zero."""
+    hand_over_admin() below never leave an install without its one active Admin."""
     with get_connection() as conn:
         (count,) = conn.execute(
             "SELECT COUNT(*) FROM user WHERE role = 'admin' AND is_active = 1"
@@ -64,12 +64,19 @@ def get_user_by_id(user_id: int) -> dict | None:
     return dict(row) if row else None
 
 
-def create_user(username: str, password: str, role: str) -> int:
+ROLES = ("admin", "keeper")
+
+
+def create_user(username: str, password: str, role: str = "keeper") -> int:
+    """Creates a Keeper, or the install's one Admin when none exists yet (first-run setup).
+    A later Admin only ever comes from hand_over_admin() (see CONTEXT.md: Role; ADR 0065)."""
     username = username.strip()
     if not username:
         raise ValueError("Enter a username.")
-    if role not in ("admin", "user"):
+    if role not in ROLES:
         raise ValueError("Pick a valid role.")
+    if role == "admin" and has_any_admin():
+        raise ValueError("An install has exactly one Admin; hand the Admin role over instead.")
     if len(password) < 8:
         raise ValueError("Password must be at least 8 characters.")
     with get_connection() as conn:
@@ -82,24 +89,13 @@ def create_user(username: str, password: str, role: str) -> int:
         return cur.lastrowid
 
 
-def _active_admin_count(conn, excluding_user_id: int | None = None) -> int:
-    if excluding_user_id is None:
-        (count,) = conn.execute("SELECT COUNT(*) FROM user WHERE role = 'admin' AND is_active = 1").fetchone()
-    else:
-        (count,) = conn.execute(
-            "SELECT COUNT(*) FROM user WHERE role = 'admin' AND is_active = 1 AND id != ?",
-            (excluding_user_id,),
-        ).fetchone()
-    return count
-
-
 def set_user_active(user_id: int, is_active: bool) -> None:
     with get_connection() as conn:
         row = conn.execute("SELECT role, is_active FROM user WHERE id = ?", (user_id,)).fetchone()
         if row is None:
             raise ValueError("User not found.")
-        if not is_active and row["role"] == "admin" and row["is_active"] and _active_admin_count(conn, user_id) == 0:
-            raise ValueError("Can't disable the last active admin.")
+        if not is_active and row["role"] == "admin" and row["is_active"]:
+            raise ValueError("Can't disable the Admin. Hand the Admin role to a Keeper first.")
         conn.execute("UPDATE user SET is_active = ? WHERE id = ?", (int(is_active), user_id))
     if not is_active:
         delete_all_sessions_for_user(user_id)
@@ -114,16 +110,20 @@ def set_user_theme(user_id: int, theme: str | None) -> None:
         conn.execute("UPDATE user SET theme = ? WHERE id = ?", (theme or None, user_id))
 
 
-def set_user_role(user_id: int, role: str) -> None:
-    if role not in ("admin", "user"):
-        raise ValueError("Pick a valid role.")
+def hand_over_admin(from_user_id: int, to_user_id: int) -> None:
+    """Makes an active Keeper the install's Admin and the current Admin a Keeper, in one
+    transaction, so there's never zero or two Admins (see CONTEXT.md: Role; ADR 0065)."""
     with get_connection() as conn:
-        row = conn.execute("SELECT role, is_active FROM user WHERE id = ?", (user_id,)).fetchone()
-        if row is None:
+        current = conn.execute("SELECT role, is_active FROM user WHERE id = ?", (from_user_id,)).fetchone()
+        target = conn.execute("SELECT role, is_active FROM user WHERE id = ?", (to_user_id,)).fetchone()
+        if current is None or current["role"] != "admin" or not current["is_active"]:
+            raise ValueError("Only the Admin can hand over the Admin role.")
+        if target is None:
             raise ValueError("User not found.")
-        if role == "user" and row["role"] == "admin" and row["is_active"] and _active_admin_count(conn, user_id) == 0:
-            raise ValueError("Can't demote the last active admin.")
-        conn.execute("UPDATE user SET role = ? WHERE id = ?", (role, user_id))
+        if target["role"] != "keeper" or not target["is_active"]:
+            raise ValueError("The Admin role can only go to an active Keeper.")
+        conn.execute("UPDATE user SET role = 'keeper' WHERE id = ?", (from_user_id,))
+        conn.execute("UPDATE user SET role = 'admin' WHERE id = ?", (to_user_id,))
 
 
 def reset_user_password(user_id: int, new_password: str) -> None:

@@ -150,20 +150,20 @@ def test_no_template_hardcodes_the_logo():
 
 # --- the per-user choice -----------------------------------------------------------------------
 
-def _logged_in_client(role: str = "user") -> TestClient:
+def _logged_in_client(role: str = "keeper") -> TestClient:
     from web.main import app
     q.create_user("admin1", "supersecret1", "admin")
-    if role == "user":
-        q.create_user("bob", "supersecret2", "user")
+    if role == "keeper":
+        q.create_user("bob", "supersecret2", "keeper")
     client = TestClient(app, follow_redirects=False)
-    username, password = ("bob", "supersecret2") if role == "user" else ("admin1", "supersecret1")
+    username, password = ("bob", "supersecret2") if role == "keeper" else ("admin1", "supersecret1")
     assert client.post("/login", data={"username": username, "password": password, "next": ""}).status_code == 303
     return client
 
 
 def test_a_new_user_gets_the_default_theme(temp_db):
     with _logged_in_client() as client:
-        html = client.get("/settings").text
+        html = client.get("/account").text
     assert '<html lang="en">' in html
     assert f'src="{DEFAULT_LOGO}?v=' in html
     assert re.search(r'<input type="radio" name="theme" value="" checked>', html)
@@ -171,11 +171,11 @@ def test_a_new_user_gets_the_default_theme(temp_db):
 
 def test_picking_a_theme_applies_it_server_side_and_persists(temp_db):
     with _logged_in_client() as client:
-        response = client.post("/settings/theme", data={"theme": "desert"})
+        response = client.post("/account/theme", data={"theme": "desert"})
         assert response.status_code == 303
         assert "notice=Theme%20set%20to%20Desert" in response.headers["location"]
 
-        for path in ("/settings", "/about", "/help"):
+        for path in ("/account", "/help"):
             html = client.get(path).text
             assert '<html lang="en" data-theme="desert">' in html
             assert 'src="/static/images/caskabove-logo-desert.png?v=' in html
@@ -184,20 +184,20 @@ def test_picking_a_theme_applies_it_server_side_and_persists(temp_db):
     from web.main import app
     with TestClient(app, follow_redirects=False) as other:
         other.post("/login", data={"username": "bob", "password": "supersecret2", "next": ""})
-        assert '<html lang="en" data-theme="desert">' in other.get("/settings").text
+        assert '<html lang="en" data-theme="desert">' in other.get("/account").text
 
 
 def test_choosing_default_clears_the_theme(temp_db):
     with _logged_in_client() as client:
-        client.post("/settings/theme", data={"theme": "jungle"})
-        client.post("/settings/theme", data={"theme": ""})
-        assert '<html lang="en">' in client.get("/settings").text
+        client.post("/account/theme", data={"theme": "jungle"})
+        client.post("/account/theme", data={"theme": ""})
+        assert '<html lang="en">' in client.get("/account").text
     assert temp_db.execute("SELECT theme FROM user WHERE username = 'bob'").fetchone()[0] is None
 
 
 def test_an_unknown_theme_is_rejected(temp_db):
     with _logged_in_client() as client:
-        response = client.post("/settings/theme", data={"theme": "neon"})
+        response = client.post("/account/theme", data={"theme": "neon"})
         assert "error=" in response.headers["location"]
     assert temp_db.execute("SELECT theme FROM user WHERE username = 'bob'").fetchone()[0] is None
 
@@ -206,16 +206,16 @@ def test_a_theme_removed_from_code_falls_back_to_default(temp_db):
     with _logged_in_client() as client:
         temp_db.execute("UPDATE user SET theme = 'retired' WHERE username = 'bob'")
         temp_db.commit()
-        assert '<html lang="en">' in client.get("/settings").text
+        assert '<html lang="en">' in client.get("/account").text
 
 
 def test_themes_are_per_user(temp_db):
     with _logged_in_client() as client:
-        client.post("/settings/theme", data={"theme": "forest"})
+        client.post("/account/theme", data={"theme": "forest"})
     from web.main import app
     with TestClient(app, follow_redirects=False) as admin:
         admin.post("/login", data={"username": "admin1", "password": "supersecret1", "next": ""})
-        assert '<html lang="en">' in admin.get("/settings").text
+        assert '<html lang="en">' in admin.get("/account").text
 
 
 def test_login_page_renders_without_a_user(temp_db):

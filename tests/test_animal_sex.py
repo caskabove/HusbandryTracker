@@ -101,7 +101,7 @@ def test_edit_route_saves_sex(temp_db):
 def test_forms_offer_sex_with_unknown_preselected(temp_db):
     enclosure_id = _enclosure()
     pages = [
-        admin_routes.admin_app(_request("/admin/app/")),
+        admin_routes.admin_enclosures(_request("/admin/enclosures")),
         setup_routes.setup_animals(_request(f"/setup/enclosures/{enclosure_id}/animals"), enclosure_id),
         add_pet_routes.add_pet_animals(_request(f"/add-pet/enclosures/{enclosure_id}/animals"), enclosure_id),
     ]

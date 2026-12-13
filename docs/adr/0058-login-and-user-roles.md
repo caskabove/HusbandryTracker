@@ -1,6 +1,6 @@
 # Login, roles, sessions, and first-admin setup (RHA-99 Phase 1)
 
-**Status**: accepted
+**Status**: accepted. Roles updated by ADR 0065 (RHA-131): the "User" Role is now Keeper, an install has exactly one Admin, and the Admin-only scope below is replaced by ADR 0065's.
 
 **Context**: Husbandry Tracker has never had authentication — `web/main.py`'s own docstring said
 so outright, and the app was protected only by listening on `127.0.0.1`. RHA-99 asks for real

@@ -51,13 +51,13 @@ CREATE TABLE IF NOT EXISTS known_device (
 
 -- Login/roles (see CONTEXT.md: User Account, Role, Session, Audit Log; ADR 0058; RHA-99 Phase 1).
 -- is_active = 0 disables an account without losing its history (sessions, audit rows); the app
--- itself enforces "at least one active admin always exists" in code (web/auth_queries.py), not a
+-- itself enforces "exactly one active admin" in code (web/auth_queries.py), not a
 -- CHECK here, same pattern as every other cross-row invariant in this file.
 CREATE TABLE IF NOT EXISTS user (
     id              INTEGER PRIMARY KEY,
     username        TEXT NOT NULL UNIQUE COLLATE NOCASE,
     password_hash   TEXT NOT NULL,
-    role            TEXT NOT NULL CHECK (role IN ('admin', 'user')),
+    role            TEXT NOT NULL CHECK (role IN ('admin', 'keeper')),  -- exactly one active 'admin' (ADR 0065)
     is_active       INTEGER NOT NULL DEFAULT 1,
     created_at      TEXT NOT NULL DEFAULT (datetime('now')),
     -- The user's color Theme slug (see web/theme.py, CONTEXT.md: Theme; RHA-118). NULL = Default.
@@ -88,7 +88,7 @@ CREATE TABLE IF NOT EXISTS audit_log (
     username_attempted  TEXT,
     ip_address          TEXT,
     action              TEXT NOT NULL,  -- login_success | login_failed | logout | user_created |
-                                         -- user_disabled | user_enabled | user_role_changed |
+                                         -- user_disabled | user_enabled | user_role_changed | admin_handed_over |
                                          -- password_reset | password_reset_tray
     detail              TEXT
 );

@@ -182,3 +182,36 @@ def test_live_lock_held_too_long_raises(db_path, monkeypatch):
     with pytest.raises(MigrationError, match="Another Husbandry Tracker process"):
         run_migrations()
     assert lock.exists()  # not ours to delete
+
+
+def test_keeper_role_migration_renames_user_and_keeps_one_admin(tmp_path):
+    """m0035 (RHA-131; ADR 0065): 'user' becomes 'keeper', and of several Admins only the earliest
+    active one stays Admin. Sessions keep pointing at their user rows across the table rebuild."""
+    from db.migrations import m0035_keeper_role
+    conn = sqlite3.connect(tmp_path / "old.db")
+    conn.executescript("""
+        CREATE TABLE user (
+            id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+            password_hash TEXT NOT NULL, role TEXT NOT NULL CHECK (role IN ('admin', 'user')),
+            is_active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            theme TEXT);
+        CREATE TABLE session (token TEXT PRIMARY KEY,
+            user_id INTEGER NOT NULL REFERENCES user(id) ON DELETE CASCADE);
+        INSERT INTO user (id, username, password_hash, role, is_active, created_at) VALUES
+            (1, 'old_disabled_admin', 'h', 'admin', 0, '2026-01-01'),
+            (2, 'first_admin', 'h', 'admin', 1, '2026-02-01'),
+            (3, 'second_admin', 'h', 'admin', 1, '2026-03-01'),
+            (4, 'helper', 'h', 'user', 1, '2026-04-01');
+        INSERT INTO session VALUES ('tok', 4);
+    """)
+    with conn:
+        m0035_keeper_role.migrate(conn)
+    with conn:
+        m0035_keeper_role.migrate(conn)  # idempotent
+    roles = dict(conn.execute("SELECT username, role FROM user").fetchall())
+    assert roles == {"old_disabled_admin": "keeper", "first_admin": "admin",
+                     "second_admin": "keeper", "helper": "keeper"}
+    assert conn.execute("SELECT user_id FROM session").fetchone() == (4,)
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("INSERT INTO user (username, password_hash, role) VALUES ('x', 'h', 'user')")
+    conn.close()

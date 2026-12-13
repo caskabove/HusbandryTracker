@@ -949,7 +949,7 @@ const ENCLOSURE_BACK_RESTORE_KEY = "enclosure-back-restore";
 const ENCLOSURE_PAGE_PATH = /^\/admin\/enclosures\/\d+$/;
 const ENCLOSURE_BACK_ORIGINS = [
     { path: /^\/$/, label: "Dashboard" },
-    { path: /^\/admin\/enclosures\/?$/, label: "Rooms and Enclosures" },
+    { path: /^\/admin\/enclosures\/?$/, label: "Enclosures" },
     { path: /^\/admin\/rooms\/\d+$/, label: "Room" },
 ];
 

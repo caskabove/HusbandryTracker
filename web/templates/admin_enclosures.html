@@ -3,13 +3,13 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Husbandry Tracker Rooms and Enclosures</title>
+    <title>Husbandry Tracker Enclosures</title>
     <link rel="stylesheet" href="/static/style.css?v={{ asset_version }}">
 </head>
 <body>
     <header class="page-header">
         <img src="{{ logo_url() }}?v={{ asset_version }}" alt="CaskAbove Chameleons" class="header-logo">
-        <h1>Husbandry Tracker Rooms and Enclosures</h1>
+        <h1>Husbandry Tracker Enclosures</h1>
         {% set nav_current = "enclosures" %}{% include "_nav.html" %}
     </header>
 
@@ -22,20 +22,22 @@
                 <thead><tr><th></th><th>Name</th><th>Enclosures</th><th>Light Schedule</th><th></th></tr></thead>
                 <tbody>
                 {# Drag a row's handle onto another row to reorder Rooms — same order the dashboard
-                   uses, persisted via app.js's onRoomDrop -> /rooms/reorder (see CONTEXT.md: Room). #}
+                   uses, persisted via app.js's onRoomDrop -> /rooms/reorder (see CONTEXT.md: Room).
+                   Reordering Rooms is the Admin's alone (ADR 0065), so a Keeper gets no handle. #}
+                {% set room_admin = is_admin(request) %}
                 {% for r in rooms %}
                     <tr class="room-row" data-room-id="{{ r.id }}"
-                        ondragover="onRoomDragOver(event)" ondragleave="onRoomDragLeave(event)" ondrop="onRoomDrop(event)">
-                        <td><span class="drag-handle" draggable="true" title="Drag to reorder"
-                                  ondragstart="onRoomDragStart(event)" ondragend="onRoomDragEnd(event)">&#9776;</span></td>
+                        {% if room_admin %}ondragover="onRoomDragOver(event)" ondragleave="onRoomDragLeave(event)" ondrop="onRoomDrop(event)"{% endif %}>
+                        <td>{% if room_admin %}<span class="drag-handle" draggable="true" title="Drag to reorder"
+                                  ondragstart="onRoomDragStart(event)" ondragend="onRoomDragEnd(event)">&#9776;</span>{% endif %}</td>
                         <td class="admin-table-primary"><a href="/admin/rooms/{{ r.id }}"
-                            ondragstart="onRoomDragStart(event)" ondragend="onRoomDragEnd(event)">{{ r.name }}</a></td>
+                            {% if room_admin %}ondragstart="onRoomDragStart(event)" ondragend="onRoomDragEnd(event)"{% endif %}>{{ r.name }}</a></td>
                         <td>{{ enclosure_count_by_room.get(r.id, 0) }}</td>
                         <td>{% if r.light_on_time and r.light_off_time %}{{ r.light_on_time }}&ndash;{{ r.light_off_time }}{% else %}not set{% endif %}</td>
-                        <td><a href="/admin/rooms/{{ r.id }}">edit</a></td>
+                        <td><a href="/admin/rooms/{{ r.id }}">{{ "edit" if room_admin else "view" }}</a></td>
                     </tr>
                 {% else %}
-                    <tr><td colspan="5" class="empty">No rooms yet — add one below.</td></tr>
+                    <tr><td colspan="5" class="empty">No rooms yet{% if room_admin %} — add one below{% endif %}.</td></tr>
                 {% endfor %}
                 </tbody>
             </table>
@@ -65,6 +67,8 @@
             </table>
         </section>
 
+        {# Rooms belong to the Admin (see CONTEXT.md: Room; ADR 0065): only the Admin adds one. #}
+        {% if is_admin(request) %}
         <section class="admin-card">
             <details>
                 <summary>+ Add Room</summary>
@@ -74,6 +78,7 @@
                 </form>
             </details>
         </section>
+        {% endif %}
 
         <section class="admin-card">
             <details>
@@ -107,6 +112,43 @@
             </details>
         </section>
 
+        <section class="admin-card" id="add-animal">
+            <details>
+                <summary>+ Add Animal</summary>
+                <form method="post" action="/admin/animals" class="admin-form">
+                    <label>Enclosure
+                        <select name="enclosure_id">
+                            {% for e in enclosures %}
+                            <option value="{{ e.id }}">{{ e.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </label>
+                    <label>Name <input type="text" name="name" required></label>
+                    {% include "_animal_species_select.html" %}
+                    <label>Common species <input type="text" name="common"></label>
+                    <label>Scientific name <input type="text" name="scientific"></label>
+                    <label>DOB <input type="text" name="dob" placeholder="YYYY-MM-DD or YYYY-MM"></label>
+                    {% include "_animal_sex_select.html" %}
+                    <button type="submit">Add Animal</button>
+                </form>
+            </details>
+        </section>
+
+        {# Guided setup (moved here from App Admin, RHA-131): open to every Keeper. #}
+        <section class="admin-card">
+            <h2>Add New Pet</h2>
+            <p class="empty">Getting a new pet? Walk through its Room, Enclosure, Animal, Sensor, and
+                Plug in one guided pass, instead of filling out each Add form separately.</p>
+            <p><a href="/add-pet/" class="button-link">+ Add New Pet</a></p>
+        </section>
+        <section class="admin-card">
+            <h2>Backfill Data</h2>
+            <p class="empty">A brand-new graph with one point isn't much to look at. Seed a
+                Week or a Month of starting Readings for an Enclosure's Manual Sensors, drawn
+                from each Sensor's own Target Range — every point is editable afterward from
+                View Data, same as any hand-logged entry.</p>
+            <p><a href="/backfill/" class="button-link">+ Backfill Data</a></p>
+        </section>
     </main>
     {% include "_species_profile_data.html" %}
     <script src="/static/app.js?v={{ asset_version }}"></script>

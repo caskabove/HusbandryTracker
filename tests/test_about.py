@@ -1,4 +1,4 @@
-"""About page: shows which version is installed (see version.py)."""
+"""About (now a section of Help, RHA-131): shows which version is installed (see version.py)."""
 from __future__ import annotations
 
 from starlette.requests import Request
@@ -14,13 +14,21 @@ def _request(path: str) -> Request:
     return Request(scope)
 
 
-def test_about_page_shows_the_app_version_and_is_marked_current(temp_db, monkeypatch):
+def test_help_page_shows_the_app_version_where_about_used_to_be(temp_db, monkeypatch):
     monkeypatch.setattr(main_routes, "APP_VERSION", "1.2.3")
 
-    html = main_routes.about(_request("/about")).body.decode("utf-8")
+    html = main_routes.help_index(_request("/help")).body.decode("utf-8")
 
+    assert 'id="about"' in html
     assert '<strong class="app-version">1.2.3</strong>' in html
-    assert '<a href="/about" aria-current="page">About</a>' in html
+    assert '<a href="/help" aria-current="page">Help</a>' in html
+    assert 'href="/about"' not in html
+
+
+def test_old_about_address_redirects_to_help(temp_db):
+    response = main_routes.about()
+    assert response.status_code == 301
+    assert response.headers["location"] == "/help#about"
 
 
 def test_version_comes_from_the_bundled_version_file(tmp_path, monkeypatch):
