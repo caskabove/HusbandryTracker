@@ -186,8 +186,12 @@ def account_page(request: Request, notice: str | None = None, error: str | None 
     # The keeper's own Guest Account card (CONTEXT.md: Guest Account; RHA-133); a guest itself
     # sees only its Theme.
     guest = auth_q.get_guest_account(user["id"]) if user and user["role"] != "guest" else None
+    settings_row = get_settings() if guest is not None else None
     return templates.TemplateResponse(request, "account.html", {
         "guest": guest,
+        # Alerts card (RHA-134): the viewer's own topic, shown to the Admin and Keepers only.
+        "alerts_user": auth_q.get_user_by_id(user["id"]) if guest is not None else None,
+        "ntfy_server_url": settings_row["ntfy_server_url"] if settings_row else None,
         "themes": THEMES,
         "default_swatch": DEFAULT_SWATCH,
         "current_theme": theme_for_request(request),
@@ -207,6 +211,18 @@ def account_set_theme(request: Request, theme: str = Form("")):
         return RedirectResponse(url=f"/account?error={quote(str(exc))}", status_code=303)
     label = THEMES[theme]["label"] if theme else "Default"
     return RedirectResponse(url=f"/account?notice={quote(f'Theme set to {label}.')}", status_code=303)
+
+
+@app.post("/account/alerts")
+def account_set_alerts(request: Request, ntfy_topic: str = Form(""), receive_all_alerts: bool = Form(False)):
+    """The account's own Alert topic, and the Admin's "receive every Alert" switch (see CONTEXT.md:
+    Alert; RHA-134). A guest can't reach this (web/auth.py's allow-list)."""
+    user = request.state.user
+    try:
+        auth_q.set_alert_settings(user["id"], ntfy_topic, receive_all_alerts)
+    except ValueError as exc:
+        return RedirectResponse(url=f"/account?error={quote(str(exc))}#alerts", status_code=303)
+    return RedirectResponse(url=f"/account?notice={quote('Alerts saved.')}#alerts", status_code=303)
 
 
 @app.post("/account/guest")

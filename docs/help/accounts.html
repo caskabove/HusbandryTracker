@@ -18,7 +18,7 @@ computer or your home network. The first account ever created is the install's o
 <ul>
     <li>The <strong>Admin</strong> runs the install: Rooms (only the Admin adds, renames, deletes
         or reorders a Room, or changes a Room's own Sensors and Plugs), Plugins and their device
-        Scan, App Settings (alerts, ntfy, drift threshold), the Knowledge Base, cleaning up the
+        Scan, App Settings (Alert Debounce, the ntfy server, drift threshold), the Knowledge Base, cleaning up the
         Gene Catalog, and every account. There is exactly one Admin.</li>
     <li>A <strong>Keeper</strong> looks after their own Enclosures: adding them, their Animals,
         Sensors and Plugs, logging Care, Add New Pet and Backfill. A Keeper can view a Room that
@@ -39,6 +39,9 @@ two keepers share goes on their Room.</p>
     <li>Click <strong>Log Out</strong> (top-right of any page) to end your own session.</li>
     <li><strong>Add a Keeper</strong> (Admin): Admin → Users → "+ Add Keeper," then pick a username
         and password.</li>
+    <li><strong>Get your own Alerts</strong> (anyone but a guest): Account → Alerts, then type
+        your ntfy topic. You get Alerts about your Enclosures and any Room they're in. The Admin can
+        also tick "Receive every Alert".</li>
     <li><strong>Turn on your Guest Account</strong> (anyone but a guest): Account → Guest Account.
         Tick it on, pick Read-only or Editable, set a password, and give the sitter the username
         shown (your name plus <code>-guest</code>). A guest sees only your Enclosures. Editable can

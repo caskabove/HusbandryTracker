@@ -126,9 +126,6 @@
                 <label>ntfy Server URL
                     <input type="text" name="ntfy_server_url" value="{{ settings.ntfy_server_url or '' }}" placeholder="https://ntfy.sh">
                 </label>
-                <label>ntfy Topic
-                    <input type="text" name="ntfy_topic" value="{{ settings.ntfy_topic or '' }}" placeholder="husbandrytracker-yourname">
-                </label>
                 <label>Schedule Drift Threshold (minutes)
                     <input type="number" name="schedule_drift_threshold_minutes" value="{{ settings.schedule_drift_threshold_minutes }}" min="1">
                 </label>
@@ -136,7 +133,8 @@
             </form>
             <p class="empty">How long a dashboard "Refresh" button waits for a live BLE reading from a Smart Sensor before giving up.
                 Alert Debounce is how long a Sensor/Plug problem must persist before a Send Alert notification fires (see CONTEXT.md: Alert).
-                Leave the ntfy fields blank to disable push delivery — Alerts still track state, they just print to the console instead.
+                Leave the ntfy Server URL blank to disable push delivery — Alerts still track state, they just print to the console instead.
+                Each person sets their own ntfy topic on their Account page.
                 Schedule Drift Threshold is how far a Smart Plug's Target and Detected Schedule can disagree before a Timer Warning shows (see CONTEXT.md: Timer Warning).</p>
         </section>
 

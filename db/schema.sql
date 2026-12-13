@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS app_setting (
     ble_refresh_timeout_seconds    INTEGER NOT NULL DEFAULT 30,
     alert_debounce_minutes         INTEGER NOT NULL DEFAULT 10,  -- see CONTEXT.md: Alert Debounce, ADR 0010
     ntfy_server_url                TEXT,                         -- e.g. "https://ntfy.sh"; NULL/empty disables Send Alert delivery
-    ntfy_topic                     TEXT,
+    ntfy_topic                     TEXT,                         -- unused since RHA-134: each account has its own (user.ntfy_topic)
     schedule_drift_threshold_minutes INTEGER NOT NULL DEFAULT 15, -- see CONTEXT.md: Timer Warning, ADR 0012
     ingest_scan_interval_seconds   INTEGER NOT NULL DEFAULT 5,   -- see CONTEXT.md: Ingest; ADR 0013
     -- Superseded by plugin_setting (tuya_lan's access_id/access_secret/api_region — see ADR 0061,
@@ -70,6 +70,10 @@ CREATE TABLE IF NOT EXISTS user (
     -- replayed after every migration, including on databases from before this column existed.
     guest_of_user_id INTEGER UNIQUE REFERENCES user(id),
     guest_mode      TEXT NOT NULL DEFAULT 'read_only' CHECK (guest_mode IN ('read_only', 'editable')),
+    -- Alerts (see CONTEXT.md: Alert; RHA-134): the account's own ntfy topic, and the Admin's
+    -- "receive every Alert" switch. Guests get no Alerts of their own.
+    ntfy_topic      TEXT,
+    receive_all_alerts INTEGER NOT NULL DEFAULT 0,
     CHECK ((role = 'guest') = (guest_of_user_id IS NOT NULL))
 );
 

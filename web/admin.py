@@ -456,12 +456,11 @@ def admin_update_settings(
     ble_refresh_timeout_seconds: int = Form(30),
     alert_debounce_minutes: int = Form(10),
     ntfy_server_url: str = Form(""),
-    ntfy_topic: str = Form(""),
     schedule_drift_threshold_minutes: int = Form(15),
 ):
     try:
         q.update_settings(ble_refresh_timeout_seconds, alert_debounce_minutes,
-                           ntfy_server_url or None, ntfy_topic or None, schedule_drift_threshold_minutes)
+                           ntfy_server_url or None, schedule_drift_threshold_minutes)
     except ValueError as exc:
         return RedirectResponse(url=f"/admin/app/?error={quote(str(exc))}", status_code=303)
     return RedirectResponse(url="/admin/app/", status_code=303)

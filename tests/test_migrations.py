@@ -281,17 +281,39 @@ def test_guest_accounts_migration_gives_each_admin_and_keeper_a_guest(tmp_path):
     conn.close()
 
 
+def test_per_keeper_alerts_migration_moves_the_topic_to_the_admin(tmp_path):
+    """m0038 (RHA-134; ADR 0065): each account gets its own ntfy topic, and the install-wide topic
+    becomes the Admin's. Idempotent."""
+    from db.migrations import m0038_per_keeper_alerts
+    conn = sqlite3.connect(tmp_path / "old.db")
+    conn.executescript("""
+        CREATE TABLE app_setting (id INTEGER PRIMARY KEY, ntfy_topic TEXT);
+        INSERT INTO app_setting VALUES (1, 'house-topic');
+        CREATE TABLE user (id INTEGER PRIMARY KEY, username TEXT, role TEXT, is_active INTEGER DEFAULT 1);
+        INSERT INTO user VALUES (1, 'boss', 'admin', 1), (2, 'sam', 'keeper', 1), (3, 'boss-guest', 'guest', 0);
+    """)
+    with conn:
+        m0038_per_keeper_alerts.migrate(conn)
+    with conn:
+        m0038_per_keeper_alerts.migrate(conn)  # idempotent
+    rows = conn.execute("SELECT username, ntfy_topic, receive_all_alerts FROM user ORDER BY id").fetchall()
+    assert rows == [("boss", "house-topic", 0), ("sam", None, 0), ("boss-guest", None, 0)]
+    conn.close()
+
+
 def test_a_real_version_34_database_upgrades_through_the_roles_migrations(db_path):
     """Regression: an install at schema version 34 (the last release before RHA-131) upgrades
-    through the roles migrations in one go. schema.sql is replayed after every migration, so nothing
-    in it may depend on a column a later migration adds (an index on user.guest_of_user_id once
-    broke exactly that). tests/fixtures/schema_v34.sql is db/schema.sql as of that release."""
+    through m0035-m0038 in one go. schema.sql is replayed after every migration, so nothing in it
+    may depend on a column a later migration adds; the first build of RHA-133 broke exactly that
+    with an index on user.guest_of_user_id. tests/fixtures/schema_v34.sql is db/schema.sql as of
+    that release, unchanged."""
     fixture = Path(__file__).parent / "fixtures" / "schema_v34.sql"
     conn = sqlite3.connect(db_path)
     conn.executescript(fixture.read_text(encoding="utf-8"))
     conn.executescript("""
         INSERT INTO user (id, username, password_hash, role) VALUES (1, 'boss', 'h', 'admin'), (2, 'sam', 'h', 'user');
         INSERT INTO session (token, user_id) VALUES ('tok', 2);
+        UPDATE app_setting SET ntfy_topic = 'house-topic' WHERE id = 1;
         INSERT INTO room (id, name) VALUES (1, 'Rack');
         INSERT INTO enclosure (id, name, room_id) VALUES (1, 'Tank', 1);
         INSERT INTO care_event (enclosure_id, kind) VALUES (1, 'feeding');
@@ -302,12 +324,11 @@ def test_a_real_version_34_database_upgrades_through_the_roles_migrations(db_pat
     assert run_migrations() == LATEST_VERSION - 34
 
     assert _version(db_path) == LATEST_VERSION
-    assert _query(db_path, "SELECT username, role FROM user WHERE role != 'guest' ORDER BY id") == [
-        ("boss", "admin"), ("sam", "keeper")]
+    assert _query(db_path, "SELECT username, role, ntfy_topic FROM user WHERE role != 'guest' ORDER BY id") == [
+        ("boss", "admin", "house-topic"), ("sam", "keeper", None)]
     assert _query(db_path, "SELECT username, is_active FROM user WHERE role = 'guest' ORDER BY id") == [
         ("boss-guest", 0), ("sam-guest", 0)]
     assert _query(db_path, "SELECT owner_user_id FROM enclosure") == [(1,)]
     assert _query(db_path, "SELECT logged_by_user_id FROM care_event") == [(None,)]
     assert _query(db_path, "SELECT user_id FROM session") == [(2,)]
     assert _query(db_path, "PRAGMA foreign_key_check") == []
-

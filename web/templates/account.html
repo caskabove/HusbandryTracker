@@ -16,6 +16,26 @@
     <main class="guide-main">
         {% if error %}<p class="error-banner">{{ error }}</p>{% endif %}
         {% if notice %}<p class="notice-banner">{{ notice }}</p>{% endif %}
+        {% if alerts_user %}
+        <section class="admin-card view-data-section" id="alerts">
+            <h2>Alerts</h2>
+            {# See CONTEXT.md: Alert; ADR 0065; RHA-134. #}
+            <p class="help-text">Alerts about your Enclosures, and about any Room one of them is in, are sent to
+                your own topic in the <a href="https://ntfy.sh" target="_blank" rel="noopener">ntfy</a> app. Subscribe
+                to the same topic on your phone. A pet-sitter can subscribe to it too.
+                {% if not ntfy_server_url %}<strong>No ntfy server is set yet{% if is_admin(request) %} (Admin &rarr; App Settings){% else %}; ask the Admin{% endif %}, so Alerts aren't sent.</strong>{% endif %}</p>
+            <form method="post" action="/account/alerts" class="admin-form">
+                <label>ntfy topic <input type="text" name="ntfy_topic" value="{{ alerts_user.ntfy_topic or '' }}"
+                    placeholder="e.g. husbandrytracker-{{ alerts_user.username }}" pattern="[A-Za-z0-9_\-]{1,64}"
+                    title="Up to 64 letters, numbers, dashes or underscores. Leave blank for no Alerts."></label>
+                {% if is_admin(request) %}
+                <label class="checkbox"><input type="checkbox" name="receive_all_alerts" value="true" {% if alerts_user.receive_all_alerts %}checked{% endif %}>
+                    Receive every Alert, including other keepers' (a safety net for the collective)</label>
+                {% endif %}
+                <div><button type="submit">Save Alerts</button></div>
+            </form>
+        </section>
+        {% endif %}
         {% if guest %}
         <section class="admin-card view-data-section" id="guest">
             <h2>Guest Account</h2>

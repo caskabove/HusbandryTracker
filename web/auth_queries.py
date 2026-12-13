@@ -4,6 +4,7 @@ conventions). See CONTEXT.md: User Account, Role, Session, Audit Log; ADR 0058; 
 """
 from __future__ import annotations
 
+import re
 import secrets
 import sys
 from pathlib import Path
@@ -94,8 +95,11 @@ def create_user(username: str, password: str, role: str = "keeper") -> int:
         )
         if role == "admin":
             # Enclosures made before the first Admin existed (an upgraded install) have no Owner
-            # yet; they're the Admin's (see CONTEXT.md: Enclosure; RHA-132).
+            # yet; they're the Admin's (see CONTEXT.md: Enclosure; RHA-132). Likewise an install-wide
+            # ntfy topic set before then becomes the Admin's own (RHA-134).
             conn.execute("UPDATE enclosure SET owner_user_id = ? WHERE owner_user_id IS NULL", (cur.lastrowid,))
+            conn.execute("UPDATE user SET ntfy_topic = (SELECT ntfy_topic FROM app_setting WHERE id = 1) "
+                         "WHERE id = ?", (cur.lastrowid,))
         _create_guest_account(conn, cur.lastrowid, username)
         return cur.lastrowid
 
@@ -286,3 +290,20 @@ def set_guest_account(owner_id: int, is_active: bool, guest_mode: str, new_passw
     if not is_active or new_password:
         delete_all_sessions_for_user(guest["id"])
 
+
+
+_NTFY_TOPIC = re.compile(r"[A-Za-z0-9_-]{1,64}")
+
+
+def set_alert_settings(user_id: int, ntfy_topic: str, receive_all_alerts: bool = False) -> None:
+    """The account's own Alerts (see CONTEXT.md: Alert; RHA-134): its ntfy topic (blank for none),
+    and for the Admin only, "receive every Alert"."""
+    ntfy_topic = ntfy_topic.strip()
+    if ntfy_topic and not _NTFY_TOPIC.fullmatch(ntfy_topic):
+        raise ValueError("An ntfy topic is up to 64 letters, numbers, dashes or underscores.")
+    with get_connection() as conn:
+        row = conn.execute("SELECT role FROM user WHERE id = ?", (user_id,)).fetchone()
+        if row is None or row["role"] == "guest":
+            raise ValueError("A Guest Account gets no Alerts of its own.")
+        conn.execute("UPDATE user SET ntfy_topic = ?, receive_all_alerts = ? WHERE id = ?",
+                     (ntfy_topic or None, int(receive_all_alerts and row["role"] == "admin"), user_id))

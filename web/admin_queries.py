@@ -1941,11 +1941,12 @@ def get_settings() -> dict:
 
 
 def update_settings(ble_refresh_timeout_seconds: int, alert_debounce_minutes: int,
-                     ntfy_server_url: str | None, ntfy_topic: str | None,
+                     ntfy_server_url: str | None,
                      schedule_drift_threshold_minutes: int = 15) -> None:
     """See CONTEXT.md: Refresh (ADR 0005), Alert Debounce (ADR 0010), Timer Warning (ADR 0012).
-    ntfy_server_url/ntfy_topic left blank disables Send Alert delivery entirely — see
-    ingest/alerts.py, which just logs to the console instead of sending in that case."""
+    ntfy_server_url left blank disables Send Alert delivery entirely — see ingest/alerts.py, which
+    just logs to the console instead of sending in that case. Each account sets its own ntfy topic
+    on its Account page (RHA-134)."""
     if ble_refresh_timeout_seconds < 1:
         raise ValueError("Refresh Timeout needs to be at least 1 second.")
     if alert_debounce_minutes < 1:
@@ -1955,8 +1956,8 @@ def update_settings(ble_refresh_timeout_seconds: int, alert_debounce_minutes: in
     with get_connection() as conn:
         conn.execute(
             """UPDATE app_setting SET ble_refresh_timeout_seconds = ?, alert_debounce_minutes = ?,
-                                       ntfy_server_url = ?, ntfy_topic = ?,
+                                       ntfy_server_url = ?,
                                        schedule_drift_threshold_minutes = ? WHERE id = 1""",
-            (ble_refresh_timeout_seconds, alert_debounce_minutes, ntfy_server_url or None, ntfy_topic or None,
+            (ble_refresh_timeout_seconds, alert_debounce_minutes, ntfy_server_url or None,
              schedule_drift_threshold_minutes),
         )

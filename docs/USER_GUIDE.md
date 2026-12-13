@@ -654,15 +654,24 @@ app:
    password-protected, so something like `husbandrytracker-yourname-4821` is safer than plain
    `husbandrytracker`). This is like a private radio channel: whoever subscribes to the same topic
    name gets the same notifications.
-3. On **Admin**, in the **App Settings** card, enter:
+3. Once per install, the Admin opens **Admin**, and in the **App Settings** card enters:
    - **ntfy Server URL**: `https://ntfy.sh` (unless you're self-hosting your own ntfy server)
-   - **ntfy Topic**: the exact topic name you subscribed to
-   - **Alert Debounce (minutes)**: how long a problem has to persist before you're notified
+   - **Alert Debounce (minutes)**: how long a problem has to persist before anyone is notified
      (default 10)
-4. Click **Save**.
 
-Leave the ntfy fields blank to turn notifications off entirely — Husbandry Tracker still tracks
-whether things are OK internally, it just won't push anything to your phone.
+   and clicks **Save**.
+4. Each person then opens **Account**, types the exact topic they subscribed to under **Alerts**,
+   and clicks **Save Alerts**.
+
+**Who gets what:** an Alert about an Enclosure's Sensor or Plug goes to that Enclosure's Owner. An
+Alert about a Room's own Sensor or Plug goes to the Admin and to every keeper with an Enclosure in
+that Room. The Admin can also tick **Receive every Alert** under Alerts, as a safety net for
+everyone's animals. Guest Accounts don't get Alerts of their own; a pet-sitter can subscribe to
+your topic in the ntfy app instead.
+
+Leave the ntfy Server URL blank to turn notifications off for everyone, or your own topic blank to
+turn off just yours. Husbandry Tracker still tracks whether things are OK internally; it just won't
+push anything to your phone.
 
 One current gap, so it's not a surprise: the "Plug switched on but not drawing power" check needs
 wattage readings to compare against, and none of the currently-supported Gosund plug models report
