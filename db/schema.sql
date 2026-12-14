@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS app_setting (
     ble_refresh_timeout_seconds    INTEGER NOT NULL DEFAULT 30,
     alert_debounce_minutes         INTEGER NOT NULL DEFAULT 10,  -- see CONTEXT.md: Alert Debounce, ADR 0010
     ntfy_server_url                TEXT,                         -- e.g. "https://ntfy.sh"; NULL/empty disables Send Alert delivery
-    ntfy_topic                     TEXT,
+    ntfy_topic                     TEXT,                         -- unused since RHA-134: each account has its own (user.ntfy_topic)
     schedule_drift_threshold_minutes INTEGER NOT NULL DEFAULT 15, -- see CONTEXT.md: Timer Warning, ADR 0012
     ingest_scan_interval_seconds   INTEGER NOT NULL DEFAULT 5,   -- see CONTEXT.md: Ingest; ADR 0013
     -- Superseded by plugin_setting (tuya_lan's access_id/access_secret/api_region — see ADR 0061,
@@ -51,18 +51,30 @@ CREATE TABLE IF NOT EXISTS known_device (
 
 -- Login/roles (see CONTEXT.md: User Account, Role, Session, Audit Log; ADR 0058; RHA-99 Phase 1).
 -- is_active = 0 disables an account without losing its history (sessions, audit rows); the app
--- itself enforces "at least one active admin always exists" in code (web/auth_queries.py), not a
+-- itself enforces "exactly one active admin" in code (web/auth_queries.py), not a
 -- CHECK here, same pattern as every other cross-row invariant in this file.
 CREATE TABLE IF NOT EXISTS user (
     id              INTEGER PRIMARY KEY,
     username        TEXT NOT NULL UNIQUE COLLATE NOCASE,
     password_hash   TEXT NOT NULL,
-    role            TEXT NOT NULL CHECK (role IN ('admin', 'user')),
+    role            TEXT NOT NULL CHECK (role IN ('admin', 'keeper', 'guest')),  -- exactly one active 'admin' (ADR 0065)
     is_active       INTEGER NOT NULL DEFAULT 1,
     created_at      TEXT NOT NULL DEFAULT (datetime('now')),
     -- The user's color Theme slug (see web/theme.py, CONTEXT.md: Theme; RHA-118). NULL = Default.
     -- No CHECK: the list of Themes lives in code, and an unknown slug just renders as Default.
-    theme           TEXT
+    theme           TEXT,
+    -- Guest Account (see CONTEXT.md: Guest Account; ADR 0065; RHA-133): a 'guest' row belongs to
+    -- exactly one Admin or Keeper and sees only that account's records. is_active is its on/off
+    -- switch; guest_mode is meaningful only on a guest row. UNIQUE (NULLs never clash): at most one
+    -- Guest Account per account. Kept in the column, not a separate index, because this file is
+    -- replayed after every migration, including on databases from before this column existed.
+    guest_of_user_id INTEGER UNIQUE REFERENCES user(id),
+    guest_mode      TEXT NOT NULL DEFAULT 'read_only' CHECK (guest_mode IN ('read_only', 'editable')),
+    -- Alerts (see CONTEXT.md: Alert; RHA-134): the account's own ntfy topic, and the Admin's
+    -- "receive every Alert" switch. Guests get no Alerts of their own.
+    ntfy_topic      TEXT,
+    receive_all_alerts INTEGER NOT NULL DEFAULT 0,
+    CHECK ((role = 'guest') = (guest_of_user_id IS NOT NULL))
 );
 
 -- A logged-in session, keyed by the random token stored (HttpOnly, SameSite=Lax) in the browser's
@@ -88,7 +100,8 @@ CREATE TABLE IF NOT EXISTS audit_log (
     username_attempted  TEXT,
     ip_address          TEXT,
     action              TEXT NOT NULL,  -- login_success | login_failed | logout | user_created |
-                                         -- user_disabled | user_enabled | user_role_changed |
+                                         -- user_disabled | user_enabled | user_role_changed | admin_handed_over |
+                                         -- owner_changed | admin_changed_keeper_record | guest_account_changed |
                                          -- password_reset | password_reset_tray
     detail              TEXT
 );
@@ -120,6 +133,9 @@ CREATE TABLE IF NOT EXISTS enclosure (
     name                      TEXT NOT NULL UNIQUE,
     room_id                   INTEGER REFERENCES room(id) ON DELETE SET NULL,  -- optional (see CONTEXT.md: Room)
     fallback_sensor_id        INTEGER REFERENCES sensor(id) ON DELETE SET NULL,  -- see CONTEXT.md: Fallback Sensor
+    -- The Owner: the Admin or Keeper whose responsibility this is (CONTEXT.md: Enclosure; ADR 0065).
+    -- Its Animals, Plants, Notes, Care Events and Sensors belong to the same Owner through it.
+    owner_user_id             INTEGER REFERENCES user(id),
     enclosure_type            TEXT NOT NULL DEFAULT 'basic'
                                    CHECK (enclosure_type IN ('basic', 'freshwater', 'saltwater', 'amphibian')),
     bioactive                 INTEGER NOT NULL DEFAULT 0,   -- 0/1, independent of enclosure_type (see CONTEXT.md: Bioactive)
@@ -184,7 +200,8 @@ CREATE TABLE IF NOT EXISTS plant_health_log (
     enclosure_id INTEGER NOT NULL REFERENCES enclosure(id) ON DELETE CASCADE,
     plant_id     INTEGER REFERENCES plant(id) ON DELETE CASCADE,  -- nullable: enclosure-wide vs one Plant
     note         TEXT NOT NULL,
-    occurred_at  TEXT NOT NULL DEFAULT (datetime('now'))
+    occurred_at  TEXT NOT NULL DEFAULT (datetime('now')),
+    logged_by_user_id INTEGER REFERENCES user(id)  -- who logged it (NULL: before RHA-132)
 );
 CREATE INDEX IF NOT EXISTS idx_plant_health_log_enclosure_time ON plant_health_log (enclosure_id, occurred_at);
 
@@ -196,7 +213,8 @@ CREATE TABLE IF NOT EXISTS enclosure_note (
     id           INTEGER PRIMARY KEY,
     enclosure_id INTEGER NOT NULL REFERENCES enclosure(id) ON DELETE CASCADE,
     note         TEXT NOT NULL,
-    occurred_at  TEXT NOT NULL DEFAULT (datetime('now'))
+    occurred_at  TEXT NOT NULL DEFAULT (datetime('now')),
+    logged_by_user_id INTEGER REFERENCES user(id)  -- who logged it (NULL: before RHA-132)
 );
 CREATE INDEX IF NOT EXISTS idx_enclosure_note_enclosure_time ON enclosure_note (enclosure_id, occurred_at);
 
@@ -244,7 +262,8 @@ CREATE TABLE IF NOT EXISTS animal_log (
     count        INTEGER,
     condition    TEXT CHECK (condition IN ('poor', 'ok', 'good', 'really_good')),
     note         TEXT,
-    occurred_at  TEXT NOT NULL DEFAULT (datetime('now'))
+    occurred_at  TEXT NOT NULL DEFAULT (datetime('now')),
+    logged_by_user_id INTEGER REFERENCES user(id)  -- who logged it (NULL: before RHA-132)
 );
 CREATE INDEX IF NOT EXISTS idx_animal_log_animal_time ON animal_log (animal_id, occurred_at);
 
@@ -518,7 +537,8 @@ CREATE TABLE IF NOT EXISTS sensor_reading (
     calcium_ppm    REAL,
     magnesium_ppm  REAL,
     phosphate_ppm  REAL,
-    tds_ppm        REAL
+    tds_ppm        REAL,
+    logged_by_user_id INTEGER REFERENCES user(id)  -- who logged it (NULL: before RHA-132)
 );
 CREATE INDEX IF NOT EXISTS idx_sensor_reading_sensor_time ON sensor_reading (sensor_id, recorded_at);
 
@@ -605,7 +625,8 @@ CREATE TABLE IF NOT EXISTS care_event (
     animal_id     INTEGER REFERENCES animal(id) ON DELETE SET NULL,
     kind          TEXT NOT NULL CHECK (kind IN ('feeding', 'watering', 'spot_clean', 'deep_clean')),
     occurred_at   TEXT NOT NULL DEFAULT (datetime('now')),
-    note          TEXT
+    note          TEXT,
+    logged_by_user_id INTEGER REFERENCES user(id)  -- who logged it (NULL: before RHA-132)
 );
 CREATE INDEX IF NOT EXISTS idx_care_event_enclosure_kind_time ON care_event (enclosure_id, kind, occurred_at);
 
@@ -636,7 +657,8 @@ CREATE TABLE IF NOT EXISTS shed_log (
     completeness    TEXT NOT NULL CHECK (completeness IN ('full', 'partial')),
     stuck_locations TEXT,
     note            TEXT,
-    occurred_at     TEXT NOT NULL DEFAULT (datetime('now'))
+    occurred_at     TEXT NOT NULL DEFAULT (datetime('now')),
+    logged_by_user_id INTEGER REFERENCES user(id)  -- who logged it (NULL: before RHA-132)
 );
 CREATE INDEX IF NOT EXISTS idx_shed_log_animal_time ON shed_log (animal_id, occurred_at);
 

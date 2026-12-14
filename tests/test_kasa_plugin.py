@@ -321,7 +321,7 @@ def test_tuya_plugs_are_unchanged_by_default(temp_db):
 def _request(path: str) -> Request:
     from web.main import app
     return Request({"type": "http", "method": "GET", "path": path, "query_string": b"",
-                    "headers": [], "app": app, "root_path": "", "state": {"user": None}})
+                    "headers": [], "app": app, "root_path": "", "state": {"user": {"id": 1, "username": "admin", "role": "admin"}}})
 
 
 def test_edit_page_preselects_kasa_and_shows_its_fields(temp_db, active_plugins_path):

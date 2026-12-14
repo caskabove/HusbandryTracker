@@ -79,11 +79,11 @@ def test_deleting_the_enclosure_cascades_to_its_notes(temp_db):
 
 # --- page and routes -----------------------------------------------------------------------------
 
-def test_notes_card_shows_on_a_non_bioactive_enclosure_after_care(temp_db):
+def test_notes_card_shows_on_a_non_bioactive_enclosure_after_plugs(temp_db):
     enclosure_id = _make_enclosure(bioactive=False)
     html = _page(enclosure_id)
     assert 'id="notes"' in html and "No notes yet" in html
-    assert html.index('id="care-section"') < html.index('id="notes"') < html.index("<h2>Animals</h2>")
+    assert html.index('data-card-key="plugs"') < html.index('id="notes"') < html.index('data-card-key="animals"')
     assert '<textarea name="note"' in html
 
 
@@ -149,3 +149,27 @@ def test_migration_31_adds_enclosure_note_to_an_existing_database(tmp_path: Path
     conn = sqlite3.connect(path)
     assert conn.execute("SELECT COUNT(*) FROM enclosure_note").fetchone()[0] == 0
     conn.close()
+
+
+# --- Enclosure Card Order (see CONTEXT.md: Enclosure Card Order) ---------------------------------
+
+def _card_keys(html: str) -> list[str]:
+    import re
+    return re.findall(r'data-card-key="([a-z]+)"', html)
+
+
+def test_enclosure_cards_render_in_the_default_order_each_with_a_drag_handle(temp_db):
+    enclosure_id = _make_enclosure(bioactive=True)
+    html = _page(enclosure_id)
+    assert _card_keys(html) == ["settings", "care", "sensors", "plugs", "notes", "animals", "plants"]
+    assert html.count('class="drag-handle card-drag-handle" draggable="true"') == 7
+    assert 'id="enclosure-cards"' in html
+    # Reset starts hidden; app.js shows it only once the viewer's order differs from the default.
+    assert 'id="reset-card-order" onclick="resetEnclosureCardOrder()" hidden>Reset to default order</button>' in html
+
+
+def test_enclosure_photo_is_the_first_draggable_card_when_uploaded(temp_db):
+    enclosure_id = _make_enclosure()
+    temp_db.execute("UPDATE enclosure SET image_filename = 'tub.jpg' WHERE id = ?", (enclosure_id,))
+    temp_db.commit()
+    assert _card_keys(_page(enclosure_id)) == ["image", "settings", "care", "sensors", "plugs", "notes", "animals"]

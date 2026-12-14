@@ -3,15 +3,20 @@
    and fills these in. `plug` is the Plug being edited, or undefined on an Add form. #}
 {% set kasa_plug = plug if plug is defined and plug else none %}
 <div data-plug-hw="kasa_lan" style="display:none">
+    {# A Plugin's Scan is Admin-only: it returns device keys (CONTEXT.md: Plugin; ADR 0065). #}
+    {% if is_admin(request) %}
     <div class="discover-device">
         <button type="button" data-plugin="kasa_lan" onclick="onDiscoverPluginClick(this, 'kasa_lan')">Discover Devices</button>
         <div class="discover-results" style="display:none"></div>
     </div>
+    {% else %}
+    <p class="empty">Type the plug's details, or ask the Admin to scan for it.</p>
+    {% endif %}
     <label>MAC address <input type="text" name="kasa_mac" value="{{ kasa_plug.kasa_mac if kasa_plug else '' }}" placeholder="AA:BB:CC:DD:EE:FF" required></label>
     <label>Outlet (power strips only) <input type="number" name="kasa_outlet" min="1" value="{{ kasa_plug.kasa_outlet if kasa_plug else '' }}" style="width:4em"></label>
     <label>LAN IP (optional) <input type="text" name="kasa_host" value="{{ kasa_plug.kasa_host if kasa_plug else '' }}" placeholder="leave blank to find it automatically"></label>
     {% if not is_plugin_active("kasa_lan") %}
-    <p class="empty">The Kasa / Tapo plugin is turned off, so this Plug won't be read until you
-        <a href="/admin/plugins/kasa_lan">activate it on its Settings page</a>.</p>
+    <p class="empty">The Kasa / Tapo plugin is turned off, so this Plug won't be read until
+        {% if is_admin(request) %}you <a href="/admin/plugins/kasa_lan">activate it on its Settings page</a>{% else %}the Admin activates it{% endif %}.</p>
     {% endif %}
 </div>

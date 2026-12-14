@@ -33,7 +33,7 @@
                 <label>Belongs to
                     <select id="edit-plug-parent-type" name="parent_type" onchange="onToggleChange(this, 'room', 'edit-plug-room', 'edit-plug-enclosures'); clearPlugParentError('edit-plug-enclosures', 'edit-plug-parent-error')">
                         <option value="enclosures" {% if not plug.room_id %}selected{% endif %}>Enclosure(s)</option>
-                        <option value="room" {% if plug.room_id %}selected{% endif %}>Room</option>
+                        {% if is_admin(request) %}<option value="room" {% if plug.room_id %}selected{% endif %}>Room</option>{% endif %}
                     </select>
                 </label>
                 <div id="edit-plug-enclosures" class="mode-fields" {% if plug.room_id %}style="display:none"{% endif %} onclick="clearPlugParentError('edit-plug-enclosures', 'edit-plug-parent-error')">
@@ -81,7 +81,7 @@
                     <label>Outlet / DPS key <input type="text" name="switch_dps_key" value="{{ plug.switch_dps_key }}" style="width:3em" {% if plug.tracking_mode != "smart" %}disabled{% endif %}></label>
                     <div class="discover-device" data-plugin="tuya_lan">
                         <p class="empty">Pick a plug from your imported Key File below, or type its details.
-                            No Key File yet? <a href="/admin/plugins/tuya_lan#devices">Import one on the Tuya plugin page</a>.</p>
+                            No Key File yet? {% if is_admin(request) %}<a href="/admin/plugins/tuya_lan#devices">Import one on the Tuya plugin page</a>{% else %}The Admin imports it on the Tuya plugin page{% endif %}.</p>
                     </div>
                     <label>LAN IP (optional) <input type="text" name="tuya_ip_address" value="{{ plug.tuya_ip_address or '' }}" placeholder="leave blank for auto-discovery" {% if plug.tracking_mode != "smart" %}disabled{% endif %}></label>
                     </div>

@@ -19,8 +19,9 @@ Scope notes, so gaps here aren't mistaken for bugs later:
   file, which drove Plug Unreachable off an explicit poll-success/failure signal instead (a failed
   poll now simply produces no Plugin Event, which shows up as absence like everything else).
 
-Delivery is via ntfy (a plain HTTP POST to a topic, stdlib urllib — no new dependency) configured
-on app_setting.ntfy_server_url/ntfy_topic; either being empty just logs to the console instead of
+Delivery is via ntfy (a plain HTTP POST to a topic, stdlib urllib — no new dependency): the server
+is app_setting.ntfy_server_url, and each Alert goes to the topics of the accounts it concerns (see
+alert_topics(); RHA-134). With no server or no topic it just logs to the console instead of
 sending, so this runs fine before ntfy is configured.
 """
 from __future__ import annotations
@@ -43,22 +44,64 @@ def _debounce_minutes(conn) -> int:
     return row["alert_debounce_minutes"] if row else 10
 
 
-def _send_ntfy(conn, title: str, message: str, priority: str) -> None:
-    row = conn.execute("SELECT ntfy_server_url, ntfy_topic FROM app_setting WHERE id = 1").fetchone()
-    server, topic = (row["ntfy_server_url"], row["ntfy_topic"]) if row else (None, None)
-    if not server or not topic:
+def alert_topics(conn, table: str, id_value: int) -> list[str]:
+    """Who an Alert about this Sensor or Plug goes to, as ntfy topics (see CONTEXT.md: Alert; ADR
+    0065; RHA-134):
+    - an Enclosure's Sensor or Plug: the Enclosure's Owner (the Admin when it has none yet);
+    - a Room's: the Admin and every keeper with an Enclosure in that Room;
+    - plus the Admin when they've switched on "receive every Alert".
+    Only active Admin/Keeper accounts with a topic count; Guest Accounts get no Alerts of their own."""
+    if table == "sensor_alert_state":
+        row = conn.execute("SELECT enclosure_id, room_id FROM sensor WHERE id = ?", (id_value,)).fetchone()
+        room_id = row["room_id"] if row else None
+        enclosure_ids = [row["enclosure_id"]] if row and row["enclosure_id"] else []
+    else:
+        row = conn.execute("SELECT room_id FROM plug WHERE id = ?", (id_value,)).fetchone()
+        room_id = row["room_id"] if row else None
+        enclosure_ids = [r[0] for r in conn.execute(
+            "SELECT enclosure_id FROM plug_enclosure WHERE plug_id = ?", (id_value,))]
+    admin = conn.execute(
+        "SELECT id FROM user WHERE role = 'admin' AND is_active = 1 ORDER BY id LIMIT 1").fetchone()
+    admin_id = admin["id"] if admin else None
+    if room_id:
+        owners = {r[0] for r in conn.execute("SELECT owner_user_id FROM enclosure WHERE room_id = ?", (room_id,))}
+        owners.add(admin_id)
+    else:
+        owners = set()
+        for enclosure_id in enclosure_ids:
+            owner = conn.execute("SELECT owner_user_id FROM enclosure WHERE id = ?", (enclosure_id,)).fetchone()
+            owners.add(owner[0] if owner and owner[0] is not None else admin_id)
+        if not owners:
+            owners.add(admin_id)  # e.g. a Plug in Unassigned with no Enclosure at all
+    owners.discard(None)
+    topics: list[str] = []
+    for user in conn.execute(
+            "SELECT id, ntfy_topic, receive_all_alerts FROM user "
+            "WHERE is_active = 1 AND role IN ('admin', 'keeper') AND ntfy_topic IS NOT NULL AND ntfy_topic != '' "
+            "ORDER BY id"):
+        if (user["id"] in owners or (user["id"] == admin_id and user["receive_all_alerts"])) \
+                and user["ntfy_topic"] not in topics:
+            topics.append(user["ntfy_topic"])
+    return topics
+
+
+def _send_ntfy(conn, topics: list[str], title: str, message: str, priority: str) -> None:
+    row = conn.execute("SELECT ntfy_server_url FROM app_setting WHERE id = 1").fetchone()
+    server = row["ntfy_server_url"] if row else None
+    if not server or not topics:
         print(f"[alerts] ntfy not configured — {title}: {message}")
         return
-    url = f"{server.rstrip('/')}/{topic}"
-    try:
-        req = urllib.request.Request(
-            url, data=message.encode("utf-8"), method="POST",
-            headers={"Title": title, "Priority": priority},
-        )
-        urllib.request.urlopen(req, timeout=10)
-        print(f"[alerts] sent: {title}: {message}")
-    except urllib.error.URLError as exc:
-        print(f"[alerts] ntfy delivery failed ({exc}) — {title}: {message}")
+    for topic in topics:
+        url = f"{server.rstrip('/')}/{topic}"
+        try:
+            req = urllib.request.Request(
+                url, data=message.encode("utf-8"), method="POST",
+                headers={"Title": title, "Priority": priority},
+            )
+            urllib.request.urlopen(req, timeout=10)
+            print(f"[alerts] sent to {topic}: {title}: {message}")
+        except urllib.error.URLError as exc:
+            print(f"[alerts] ntfy delivery to {topic} failed ({exc}) — {title}: {message}")
 
 
 def _advance(conn, table: str, id_column: str, id_value: int, condition_kind: str, is_bad: bool,
@@ -90,6 +133,9 @@ def _advance(conn, table: str, id_column: str, id_value: int, condition_kind: st
     else:
         state = row["state"]
 
+    def notify(title: str, message: str, priority: str) -> None:
+        _send_ntfy(conn, alert_topics(conn, table, id_value), title, message, priority)
+
     def set_state(new_state: str) -> None:
         conn.execute(
             f"UPDATE {table} SET state = ?, state_entered_at = datetime('now') "
@@ -102,7 +148,7 @@ def _advance(conn, table: str, id_column: str, id_value: int, condition_kind: st
             return
         if already_debounced:
             set_state("alerting")
-            _send_ntfy(conn, f"Husbandry Tracker Alert: {subject}", alert_message, "high")
+            notify(f"Husbandry Tracker Alert: {subject}", alert_message, "high")
         else:
             set_state("pending")
     elif state == "pending":
@@ -116,11 +162,11 @@ def _advance(conn, table: str, id_column: str, id_value: int, condition_kind: st
         ).fetchone()["m"]
         if minutes_in_state >= _debounce_minutes(conn):
             set_state("alerting")
-            _send_ntfy(conn, f"Husbandry Tracker Alert: {subject}", alert_message, "high")
+            notify(f"Husbandry Tracker Alert: {subject}", alert_message, "high")
     elif state == "alerting":
         if not is_bad:
             set_state("resolved")
-            _send_ntfy(conn, f"Husbandry Tracker Resolved: {subject}", resolved_message, "default")
+            notify(f"Husbandry Tracker Resolved: {subject}", resolved_message, "default")
 
 
 def evaluate_sensor_out_of_range(sensor_id: int) -> None:

@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en"{{ html_theme_attr() }}>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Husbandry Tracker - Account</title>
+    <link rel="stylesheet" href="/static/style.css?v={{ asset_version }}">
+</head>
+<body>
+    <header class="page-header">
+        <img src="{{ logo_url() }}?v={{ asset_version }}" alt="CaskAbove Chameleons" class="header-logo">
+        <h1>Account</h1>
+        {% set nav_current = "account" %}{% include "_nav.html" %}
+    </header>
+
+    <main class="guide-main">
+        {% if error %}<p class="error-banner">{{ error }}</p>{% endif %}
+        {% if notice %}<p class="notice-banner">{{ notice }}</p>{% endif %}
+        {% if alerts_user %}
+        <section class="admin-card view-data-section" id="alerts">
+            <h2>Alerts</h2>
+            {# See CONTEXT.md: Alert; ADR 0065; RHA-134. #}
+            <p class="help-text">Alerts about your Enclosures, and about any Room one of them is in, are sent to
+                your own topic in the <a href="https://ntfy.sh" target="_blank" rel="noopener">ntfy</a> app. Subscribe
+                to the same topic on your phone. A pet-sitter can subscribe to it too.
+                {% if not ntfy_server_url %}<strong>No ntfy server is set yet{% if is_admin(request) %} (Admin &rarr; App Settings){% else %}; ask the Admin{% endif %}, so Alerts aren't sent.</strong>{% endif %}</p>
+            <form method="post" action="/account/alerts" class="admin-form">
+                <label>ntfy topic <input type="text" name="ntfy_topic" value="{{ alerts_user.ntfy_topic or '' }}"
+                    placeholder="e.g. husbandrytracker-{{ alerts_user.username }}" pattern="[A-Za-z0-9_\-]{1,64}"
+                    title="Up to 64 letters, numbers, dashes or underscores. Leave blank for no Alerts."></label>
+                {% if is_admin(request) %}
+                <label class="checkbox"><input type="checkbox" name="receive_all_alerts" value="true" {% if alerts_user.receive_all_alerts %}checked{% endif %}>
+                    Receive every Alert, including other keepers' (a safety net for the collective)</label>
+                {% endif %}
+                <div><button type="submit">Save Alerts</button></div>
+            </form>
+        </section>
+        {% endif %}
+        {% if guest %}
+        <section class="admin-card view-data-section" id="guest">
+            <h2>Guest Account</h2>
+            {# See CONTEXT.md: Guest Account; ADR 0065; RHA-133. #}
+            <p class="help-text">A login for a pet-sitter or family helper. It sees only your Enclosures and
+                their Animals, Sensors and Plugs. <strong>Read-only</strong> can look but change nothing.
+                <strong>Editable</strong> can also log Care, Quick Log entries, Notes and Manual Sensor readings,
+                and correct or delete only what it logged. Neither can switch Plugs or change settings.</p>
+            <p>Username: <strong>{{ guest.username }}</strong>
+                &middot; {{ "On" if guest.is_active else "Off" }}{% if guest.is_active %}, {{ "Editable" if guest.guest_mode == "editable" else "Read-only" }}{% endif %}</p>
+            <form method="post" action="/account/guest" class="admin-form">
+                <label class="checkbox"><input type="checkbox" name="is_active" value="true" {% if guest.is_active %}checked{% endif %}> Guest Account on</label>
+                <label>Access
+                    <select name="guest_mode">
+                        <option value="read_only" {% if guest.guest_mode == "read_only" %}selected{% endif %}>Read-only</option>
+                        <option value="editable" {% if guest.guest_mode == "editable" %}selected{% endif %}>Editable</option>
+                    </select>
+                </label>
+                <label>{{ "New password" if guest.has_password else "Password" }} <input type="password" name="new_password" autocomplete="new-password" minlength="8"
+                    placeholder="{{ 'Leave blank to keep it' if guest.has_password else 'At least 8 characters' }}"></label>
+                <label>Confirm password <input type="password" name="confirm_password" autocomplete="new-password"></label>
+                <div><button type="submit">Save Guest Account</button></div>
+            </form>
+            <p class="help-text">Turning it off, or setting a new password, signs the guest out everywhere.</p>
+        </section>
+        {% endif %}
+        <section class="admin-card view-data-section">
+            <h2>Theme</h2>
+            {# See CONTEXT.md: Theme; web/theme.py; RHA-118. Saved to your account, so it follows you
+               to every device you log in on. Status colors (Green/Yellow/Red pills, error banners)
+               stay the same in every Theme. The swatch colors below are preview data, not UI
+               chrome, which is why they're inline rather than read from the stylesheet. #}
+            <p class="help-text">Applies to every page, on every device you log in on. Status colors (in range, warning, out of range) look the same in every theme.</p>
+            <form method="post" action="/account/theme" class="admin-form theme-picker">
+                {% macro theme_option(slug, label, description, swatch) %}
+                <label class="theme-option">
+                    <input type="radio" name="theme" value="{{ slug }}" {% if (current_theme or "") == slug %}checked{% endif %}>
+                    <span class="theme-swatch" aria-hidden="true">
+                        {% for color in swatch %}<span style="background:{{ color }}"></span>{% endfor %}
+                    </span>
+                    <span class="theme-option-text">
+                        <strong>{{ label }}</strong>
+                        <span class="help-text">{{ description }}</span>
+                    </span>
+                </label>
+                {% endmacro %}
+                {{ theme_option("", "Default", "The original ocean-blue scheme.", default_swatch) }}
+                {% for slug, t in themes.items() %}
+                    {{ theme_option(slug, t.label, t.description, t.swatch) }}
+                {% endfor %}
+                <div><button type="submit">Save Theme</button></div>
+            </form>
+        </section>
+    </main>
+</body>
+</html>

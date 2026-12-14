@@ -16,6 +16,16 @@
 
     <main class="admin-main">
         {% if error %}<p class="error-banner">{{ error }}</p>{% endif %}
+        {# A Room, and everything it owns, belongs to the Admin (see CONTEXT.md: Room; ADR 0065): a
+           Keeper sees this page read-only, with no forms, commands or edit links. #}
+        {% set room_admin = is_admin(request) %}
+        {% if not room_admin %}
+        <section class="admin-card">
+            <h2>Room</h2>
+            <p>Light schedule: {% if room.light_on_time and room.light_off_time %}{{ room.light_on_time }}&ndash;{{ room.light_off_time }}{% else %}not set{% endif %}{% if room.light_notes %} ({{ room.light_notes }}){% endif %}</p>
+            <p class="empty">Only the Admin can change a Room or its Sensors and Plugs.</p>
+        </section>
+        {% else %}
         <section class="admin-card">
             <h2>Room Settings</h2>
             <form method="post" action="/admin/rooms/{{ room.id }}/update" class="admin-form"
@@ -32,6 +42,7 @@
                 <button type="submit" class="danger">Delete Room</button>
             </form>
         </section>
+        {% endif %}
 
         <section class="admin-card">
             <h2>Sensors</h2>
@@ -155,17 +166,21 @@
                         <td>
                             {# Show on Dashboard (see CONTEXT.md: Sensor) — auto-submits on change,
                                same pattern as the Enclosure page's own quick toggle. #}
+                            {% if room_admin %}
                             <form method="post" action="/admin/room-sensors/{{ s.id }}/dashboard-visibility" class="inline-form">
                                 <input type="hidden" name="room_id" value="{{ room.id }}">
                                 <input type="checkbox" name="show_on_dashboard" value="true" onchange="this.form.submit()" {% if s.show_on_dashboard %}checked{% endif %} title="Show this Sensor's Reading on the Dashboard">
                             </form>
+                            {% else %}{{ "Yes" if s.show_on_dashboard else "No" }}{% endif %}
                         </td>
                         <td>
+                            {% if room_admin %}
                             <a href="/admin/room-sensors/{{ s.id }}/edit">edit</a> ·
                             <form method="post" action="/admin/room-sensors/{{ s.id }}/delete" class="inline-form">
                                 <input type="hidden" name="room_id" value="{{ room.id }}">
                                 <button type="submit" class="danger-small">remove</button>
                             </form>
+                            {% endif %}
                         </td>
                     </tr>
                 {% else %}
@@ -173,6 +188,7 @@
                 {% endfor %}
                 </tbody>
             </table>
+            {% if room_admin %}
             <details>
                 <summary>+ Add Sensor</summary>
                 <form method="post" action="/admin/rooms/{{ room.id }}/sensors" class="admin-form"
@@ -217,6 +233,7 @@
                     <button type="submit">Add Sensor</button>
                 </form>
             </details>
+            {% endif %}
         </section>
 
         <section class="admin-card">
@@ -252,15 +269,17 @@
                         <td>
                             {# Show on Dashboard (see CONTEXT.md: Plug) — auto-submits on change,
                                same pattern as this page's Sensors table. #}
+                            {% if room_admin %}
                             <form method="post" action="/admin/plugs/{{ p.id }}/dashboard-visibility" class="inline-form">
                                 <input type="hidden" name="room_id" value="{{ room.id }}">
                                 <input type="checkbox" name="show_on_dashboard" value="true" onchange="this.form.submit()" {% if p.show_on_dashboard %}checked{% endif %} title="Show this Plug's current status on the Dashboard">
                             </form>
+                            {% else %}{{ "Yes" if p.show_on_dashboard else "No" }}{% endif %}
                         </td>
-                        <td><a href="/admin/plugs/{{ p.id }}/edit">edit</a></td>
+                        <td>{% if room_admin %}<a href="/admin/plugs/{{ p.id }}/edit">edit</a>{% endif %}</td>
                     </tr>
                 {% else %}
-                    <tr><td colspan="6" class="empty">No plugs assigned yet — add or assign one from the main Admin page.</td></tr>
+                    <tr><td colspan="6" class="empty">No plugs assigned yet — add or assign one on Devices.</td></tr>
                 {% endfor %}
                 </tbody>
             </table>
@@ -314,6 +333,7 @@
                         {% endif %}
                     {% endif %}
                     {% set plug_blocked = plug.tracking_mode == "smart" and not is_plugin_active(plug.plugin) %}
+                    {% if room_admin %}
                     <form method="post" action="/admin/plugs/{{ plug.id }}/command" class="admin-form plug-command-form">
                         <button type="submit" name="is_on" value="true" {% if plug_blocked %}disabled{% endif %}>Turn On</button>
                         <button type="submit" name="is_on" value="false" {% if plug_blocked %}disabled{% endif %}>Turn Off</button>
@@ -321,7 +341,8 @@
                         <input type="text" name="note" placeholder="optional note (why?)" maxlength="200">
                         {% endif %}
                     </form>
-                    {% if plug_blocked %}
+                    {% endif %}
+                    {% if room_admin and plug_blocked %}
                     <span class="empty">{{ plug.plugin }} is deactivated — reactivate it in Admin to send commands.</span>
                     {% endif %}
                 </div>

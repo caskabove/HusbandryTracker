@@ -95,7 +95,7 @@ Key File, which means it was added to Smart Life after your export.
 
 ## 4. Add Each Plug
 
-Plugs are added from **Admin** (`/admin/app`), in the **Add Plug** card.
+Plugs are added from **Devices** (`/admin`), in the **Add Plug** card.
 
 1. Set **Tracking Mode** to **Smart** and **Plug type** to **Tuya / Gosund**.
 2. In **Named devices**, pick the plug. That fills in its **device ID** and **local key** for you,

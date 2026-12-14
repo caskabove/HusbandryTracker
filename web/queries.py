@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from active_plugins import is_plugin_active
 from db.db import get_connection
 from schemas import enclosure_types as et
+from web.ownership import current_user_id, scope_sql, keeper_scope
 
 CARE_EVENT_KINDS = ["feeding", "watering", "spot_clean", "deep_clean"]
 
@@ -302,7 +303,11 @@ def get_dashboard_data() -> dict:
     """Returns {"rooms": [...], "ungrouped": [...]} — the dashboard groups Enclosure panels by
     Room (see CONTEXT.md: Room), with Room-less Enclosures falling into "ungrouped"."""
     with get_connection() as conn:
-        enclosures = [dict(row) for row in conn.execute("SELECT * FROM enclosure ORDER BY name")]
+        # A Keeper's Dashboard shows only their own Enclosures, and only the Rooms holding one of
+        # them (see web/ownership.py; CONTEXT.md: Room).
+        clause, params = scope_sql("e")
+        enclosures = [dict(row) for row in conn.execute(
+            f"SELECT e.* FROM enclosure e WHERE 1 = 1{clause} ORDER BY e.name", params)]
 
         for enclosure in enclosures:
             eid = enclosure["id"]
@@ -404,6 +409,9 @@ def get_dashboard_data() -> dict:
         # onRoomDrop/reorderRoom, persisted via reorder_rooms() below. `name` only breaks ties
         # among Rooms that happen to share a sort_order (e.g. two never reordered since creation).
         rooms = [dict(row) for row in conn.execute("SELECT * FROM room ORDER BY sort_order, name")]
+        if keeper_scope() is not None:
+            own_rooms = {e["room_id"] for e in enclosures}
+            rooms = [room for room in rooms if room["id"] in own_rooms]
         for room in rooms:
             room_sensors = [dict(row) for row in conn.execute("SELECT * FROM sensor WHERE room_id = ?", (room["id"],))]
             for sensor in room_sensors:
@@ -473,8 +481,9 @@ def log_care_event(enclosure_id: int, kind: str, note: str | None = None, occurr
     occurred_at = _normalize_datetime_local(occurred_at)
     with get_connection() as conn:
         cur = conn.execute(
-            "INSERT INTO care_event (enclosure_id, animal_id, kind, occurred_at, note) VALUES (?, ?, ?, ?, ?)",
-            (enclosure_id, animal_id, kind, occurred_at, note),
+            """INSERT INTO care_event (enclosure_id, animal_id, kind, occurred_at, note, logged_by_user_id)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (enclosure_id, animal_id, kind, occurred_at, note, current_user_id()),
         )
         return cur.lastrowid
 
@@ -500,8 +509,9 @@ def log_reading(sensor_id: int, values: dict[str, float | None], recorded_at: st
     placeholders = ", ".join("?" for _ in columns)
     with get_connection() as conn:
         conn.execute(
-            f"INSERT INTO sensor_reading (sensor_id, recorded_at, {column_list}) VALUES (?, ?, {placeholders})",
-            (sensor_id, recorded_at, *provided.values()),
+            f"""INSERT INTO sensor_reading (sensor_id, recorded_at, {column_list}, logged_by_user_id)
+                VALUES (?, ?, {placeholders}, ?)""",
+            (sensor_id, recorded_at, *provided.values(), current_user_id()),
         )
 
 

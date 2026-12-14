@@ -146,7 +146,8 @@
            name (temperature_f, converted server-side in web/main.py's create_reading()); every
            other metric's field is named after its own sensor_reading column (already the unit
            it's stored in), matching TARGET_RANGE_METRICS.reading_column exactly. #}
-        {% if sensor.tracking_mode == "manual" %}
+        {# A Read-only Guest Account logs nothing (RHA-133). #}
+        {% if sensor.tracking_mode == "manual" and can_log(request) %}
         <details class="reading-form reading-log" ontoggle="onReadingLogToggle(this)">
             <summary>Log {{ sensor.label }}</summary>
             <form method="post" action="/sensors/{{ sensor.id }}/readings" class="log-form"
@@ -175,9 +176,10 @@
            drop handlers. Starts expanded; app.js's applySavedCollapseState() collapses it again
            if this viewer left it collapsed last time (data-collapse-key), otherwise it stays
            expanded — see app.js's toggleCollapse. #}
+        {# Dragging an Enclosure moves it to another Room; a guest can't (RHA-133). #}
         <section class="panel"
-                 draggable="true" data-enclosure-id="{{ enclosure.id }}" data-collapse-key="enclosure:{{ enclosure.id }}"
-                 ondragstart="onEnclosureDragStart(event)" ondragend="onEnclosureDragEnd(event)">
+                 {% if can_edit(request) %}draggable="true" ondragstart="onEnclosureDragStart(event)" ondragend="onEnclosureDragEnd(event)"{% endif %}
+                 data-enclosure-id="{{ enclosure.id }}" data-collapse-key="enclosure:{{ enclosure.id }}">
             <header class="panel-header">
                 <button type="button" class="collapse-toggle" onclick="toggleCollapse(this)" title="Collapse/expand">&#9662;</button>
                 <a href="/admin/enclosures/{{ enclosure.id }}" class="panel-header-link" title="Edit {{ enclosure.name }}">
@@ -209,7 +211,7 @@
                 <img src="{{ enclosure.dashboard_thumbnail_url }}" alt="" class="panel-thumbnail photo-thumbnail"
                      onclick="openImageLightbox('{{ enclosure.dashboard_thumbnail_url }}')">
                 {% endif %}
-                {% if enclosure.sensors | selectattr("tracking_mode", "equalto", "smart") | list %}
+                {% if can_edit(request) and enclosure.sensors | selectattr("tracking_mode", "equalto", "smart") | list %}
                 <form method="post" action="/enclosures/{{ enclosure.id }}/refresh" class="entity-refresh-form">
                     {% if enclosure.can_refresh %}
                     <button type="submit" title="Force a live BLE read from this Enclosure's own Sensor(s) now">&#8635; Refresh</button>
@@ -414,16 +416,23 @@
                    name link below is a second drag source for the same reorder — grabbing the name
                    is what people naturally do, and an un-handled link drag would otherwise carry
                    the link's URL as text onto the drop target. #}
+                {# Reordering Rooms is the Admin's alone (ADR 0065): a Keeper gets no handle. #}
+                {% if is_admin(request) %}
                 <span class="collapse-toggle drag-handle" draggable="true" title="Drag to reorder"
                       ondragstart="onRoomDragStart(event)" ondragend="onRoomDragEnd(event)">&#9776;</span>
+                {% endif %}
                 <button type="button" class="collapse-toggle" onclick="toggleCollapse(this)" title="Collapse/expand">&#9662;</button>
                 <div class="room-header-main">
                 {# The Sparkline click-through (ADR 0024) makes room-summary's own charts into real
                    <a> links — nested <a> elements are invalid HTML, so the "edit this Room" link
                    below can no longer wrap room-summary the way it used to; it now only wraps the
                    room name itself, with room-summary pulled out as a sibling. #}
+                {% if is_admin(request) %}
                 <a href="/admin/rooms/{{ room.id }}" class="room-header-link" title="Edit {{ room.name }} (drag to reorder)"
                    ondragstart="onRoomDragStart(event)" ondragend="onRoomDragEnd(event)">
+                {% else %}
+                <a href="/admin/rooms/{{ room.id }}" class="room-header-link" title="View {{ room.name }}">
+                {% endif %}
                     <h2>{{ room.name }}</h2>
                 </a>
                     <div class="room-summary">
@@ -650,7 +659,7 @@
                     </div>
                 </div>
                 <div class="room-header-actions">
-                    {% if room.sensors | selectattr("tracking_mode", "equalto", "smart") | list %}
+                    {% if can_edit(request) and room.sensors | selectattr("tracking_mode", "equalto", "smart") | list %}
                     <form method="post" action="/rooms/{{ room.id }}/refresh" class="entity-refresh-form">
                         {% if room.can_refresh %}
                         <button type="submit" title="Force a live BLE read from this Room's own Sensor(s) now">&#8635; Refresh</button>

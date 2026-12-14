@@ -949,7 +949,7 @@ const ENCLOSURE_BACK_RESTORE_KEY = "enclosure-back-restore";
 const ENCLOSURE_PAGE_PATH = /^\/admin\/enclosures\/\d+$/;
 const ENCLOSURE_BACK_ORIGINS = [
     { path: /^\/$/, label: "Dashboard" },
-    { path: /^\/admin\/enclosures\/?$/, label: "Rooms and Enclosures" },
+    { path: /^\/admin\/enclosures\/?$/, label: "Enclosures" },
     { path: /^\/admin\/rooms\/\d+$/, label: "Room" },
 ];
 
@@ -996,6 +996,113 @@ function enclosureBackOrigin(pathname) {
         try { sessionStorage.setItem(ENCLOSURE_BACK_RESTORE_KEY, JSON.stringify(saved)); } catch (e) { /* just navigates */ }
     });
 })();
+
+// Enclosure Card Order (see CONTEXT.md: Enclosure Card Order) — on the Enclosure page, drag any
+// card (or the Enclosure Photo) by its ☰ handle to reorder the page. The order is saved per viewer
+// in localStorage as a list of data-card-key values, one order shared by every Enclosure; the
+// template's own card order is the default. A card missing from the saved list (the Photo before
+// one was uploaded, Plants before the Enclosure went bioactive) keeps its default spot: it goes
+// right after whichever card precedes it by default. Only the handle is draggable, so the cards'
+// forms, inputs and text selection behave as normal.
+const ENCLOSURE_CARD_ORDER_KEY = "enclosure-card-order";
+const ENCLOSURE_CARD_DRAG_TYPE = "application/x-enclosure-card";
+
+function enclosureCards(container) {
+    return Array.from(container.children).filter(function (el) { return el.dataset.cardKey; });
+}
+
+// The page's own (template) order, captured before any saved order is applied, so Reset can put
+// the cards back without a reload.
+let enclosureCardDefaultOrder = [];
+
+function cardKeys(cards) {
+    return cards.map(function (c) { return c.dataset.cardKey; });
+}
+
+// The Reset button only shows while the cards are out of their default order.
+function updateResetCardOrderButton(container) {
+    const button = document.getElementById("reset-card-order");
+    if (!button) return;
+    button.hidden = cardKeys(enclosureCards(container)).join() === cardKeys(enclosureCardDefaultOrder).join();
+}
+
+function saveEnclosureCardOrder(container) {
+    try {
+        localStorage.setItem(ENCLOSURE_CARD_ORDER_KEY, JSON.stringify(cardKeys(enclosureCards(container))));
+    } catch (e) { /* localStorage unavailable — order just won't persist */ }
+    updateResetCardOrderButton(container);
+}
+
+function resetEnclosureCardOrder() {
+    const container = document.getElementById("enclosure-cards");
+    if (!container) return;
+    enclosureCardDefaultOrder.forEach(function (card) { container.appendChild(card); });
+    try { localStorage.removeItem(ENCLOSURE_CARD_ORDER_KEY); } catch (e) { /* nothing saved */ }
+    updateResetCardOrderButton(container);
+}
+
+(function initEnclosureCardOrder() {
+    const container = document.getElementById("enclosure-cards");
+    if (!container) return;
+    enclosureCardDefaultOrder = enclosureCards(container);
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem(ENCLOSURE_CARD_ORDER_KEY) || "null"); } catch (e) { /* default order */ }
+    if (Array.isArray(saved) && saved.length) {
+        const defaults = enclosureCardDefaultOrder;
+        const byKey = new Map(defaults.map(function (c) { return [c.dataset.cardKey, c]; }));
+        const order = saved.filter(function (key) { return byKey.has(key); }).map(function (key) { return byKey.get(key); });
+        defaults.forEach(function (card, i) {
+            if (order.includes(card)) return;
+            const before = i > 0 ? order.indexOf(defaults[i - 1]) : -1;
+            order.splice(before + 1, 0, card);
+        });
+        order.forEach(function (card) { container.appendChild(card); });
+    }
+    updateResetCardOrderButton(container);
+    container.addEventListener("dragover", onEnclosureCardDragOver);
+    container.addEventListener("drop", function (event) {
+        if (event.dataTransfer.types.includes(ENCLOSURE_CARD_DRAG_TYPE)) event.preventDefault();
+    });
+})();
+
+function onEnclosureCardDragStart(event) {
+    const card = event.currentTarget.closest("[data-card-key]");
+    event.stopPropagation();
+    event.dataTransfer.clearData();
+    event.dataTransfer.setData(ENCLOSURE_CARD_DRAG_TYPE, card.dataset.cardKey);
+    event.dataTransfer.effectAllowed = "move";
+    // Show the whole card as the drag image, not just the handle.
+    const rect = card.getBoundingClientRect();
+    event.dataTransfer.setDragImage(card, event.clientX - rect.left, event.clientY - rect.top);
+    card.classList.add("dragging");
+}
+
+function onEnclosureCardDragEnd(event) {
+    const card = event.currentTarget.closest("[data-card-key]");
+    card.classList.remove("dragging");
+    saveEnclosureCardOrder(card.parentElement);
+}
+
+// Live reorder while dragging: the dragged card moves above whichever card the cursor is over
+// when the cursor is in that card's top half, below it when in the bottom half.
+function onEnclosureCardDragOver(event) {
+    if (!event.dataTransfer.types.includes(ENCLOSURE_CARD_DRAG_TYPE)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+    const container = event.currentTarget;
+    const dragging = container.querySelector(":scope > .dragging");
+    if (!dragging) return;
+    const target = enclosureCards(container).find(function (card) {
+        if (card === dragging) return false;
+        const rect = card.getBoundingClientRect();
+        return event.clientY >= rect.top && event.clientY <= rect.bottom;
+    });
+    if (!target) return;
+    const rect = target.getBoundingClientRect();
+    const after = event.clientY > rect.top + rect.height / 2;
+    const ref = after ? target.nextElementSibling : target;
+    if (ref !== dragging && dragging.nextElementSibling !== ref) container.insertBefore(dragging, ref);
+}
 
 // A Plugin's Settings page Scan (web/templates/admin_plugin.html; see CONTEXT.md: Known Device,
 // Plugin Settings Page; ADR 0061) — lists every device the Plugin's discover() found, each with a

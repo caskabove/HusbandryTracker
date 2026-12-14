@@ -29,6 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from db.db import get_connection
 from schemas import enclosure_types as et
+from web.ownership import current_user_id, logged_by_sql
 from web.queries import ANIMAL_CONDITIONS, CARE_EVENT_KINDS, FEEDING_RESULTS, PERIOD_SLOT_HHMM, PERIOD_SLOTS, PREY_STATES
 
 # (key, title, number of days) — used only by Graphs now (see CONTEXT.md: Graphs; ADR 0022), which
@@ -340,14 +341,15 @@ def list_reading_entries(sensor_id: int, metric_key: str) -> list[dict]:
     column = et.metric_by_key(metric_key).reading_column
     with get_connection() as conn:
         rows = conn.execute(
-            f"SELECT id, recorded_at, {column} AS value FROM sensor_reading "
+            f"SELECT id, recorded_at, {column} AS value, logged_by_user_id FROM sensor_reading "
             f"WHERE sensor_id = ? AND {column} IS NOT NULL ORDER BY recorded_at DESC LIMIT ?",
             (sensor_id, _DETAIL_ENTRY_LIMIT),
         ).fetchall()
     entries = []
     for row in rows:
         local_date, local_time = _utc_to_local_parts(row["recorded_at"])
-        entries.append({"id": row["id"], "date": local_date, "time": local_time, "value": row["value"]})
+        entries.append({"id": row["id"], "date": local_date, "time": local_time, "value": row["value"],
+                        "logged_by_user_id": row["logged_by_user_id"]})
     return entries
 
 
@@ -361,8 +363,8 @@ def add_reading_entry(sensor_id: int, metric_key: str, day: str, slot: str, valu
         if sensor["tracking_mode"] != "manual":
             raise ValueError("Only a Manual Sensor's Reading can be logged here.")
         conn.execute(
-            f"INSERT INTO sensor_reading (sensor_id, recorded_at, {column}) VALUES (?, ?, ?)",
-            (sensor_id, _period_slot_utc_stamp(day, slot), value),
+            f"INSERT INTO sensor_reading (sensor_id, recorded_at, {column}, logged_by_user_id) VALUES (?, ?, ?, ?)",
+            (sensor_id, _period_slot_utc_stamp(day, slot), value, current_user_id()),
         )
 
 
@@ -399,8 +401,8 @@ def list_care_event_entries(enclosure_id: int, kind: str) -> list[dict]:
     with get_connection() as conn:
         if kind == "feeding":
             rows = conn.execute(
-                """SELECT ce.id, ce.occurred_at, ce.note, ce.animal_id, a.name AS animal_name,
-                          fd.food, fd.count, fd.prey_state, fd.result
+                f"""SELECT ce.id, ce.occurred_at, ce.note, ce.animal_id, a.name AS animal_name, ce.logged_by_user_id,
+                          fd.food, fd.count, fd.prey_state, fd.result, {logged_by_sql("ce", "ce.enclosure_id")}
                    FROM care_event ce LEFT JOIN animal a ON a.id = ce.animal_id
                    LEFT JOIN feeding_detail fd ON fd.care_event_id = ce.id
                    WHERE ce.enclosure_id = ? AND ce.kind = ? ORDER BY ce.occurred_at DESC LIMIT ?""",
@@ -408,7 +410,8 @@ def list_care_event_entries(enclosure_id: int, kind: str) -> list[dict]:
             ).fetchall()
         else:
             rows = conn.execute(
-                """SELECT ce.id, ce.occurred_at, ce.note, ce.animal_id, a.name AS animal_name
+                f"""SELECT ce.id, ce.occurred_at, ce.note, ce.animal_id, a.name AS animal_name, ce.logged_by_user_id,
+                          {logged_by_sql("ce", "ce.enclosure_id")}
                    FROM care_event ce LEFT JOIN animal a ON a.id = ce.animal_id
                    WHERE ce.enclosure_id = ? AND ce.kind = ? ORDER BY ce.occurred_at DESC LIMIT ?""",
                 (enclosure_id, kind, _DETAIL_ENTRY_LIMIT),
@@ -422,6 +425,8 @@ def list_care_event_entries(enclosure_id: int, kind: str) -> list[dict]:
             "note": row["note"] or "",
             "animal_id": row["animal_id"],
             "animal_name": row["animal_name"],
+            "logged_by": row["logged_by"],
+            "logged_by_user_id": row["logged_by_user_id"],
         }
         if kind == "feeding":
             entry.update(
@@ -449,8 +454,9 @@ def add_care_event_entry(enclosure_id: int, kind: str, day: str, time_str: str |
     occurred_at = f"{day} {time_str or PERIOD_SLOT_HHMM['afternoon']}:00"
     with get_connection() as conn:
         cur = conn.execute(
-            "INSERT INTO care_event (enclosure_id, animal_id, kind, occurred_at, note) VALUES (?, ?, ?, ?, ?)",
-            (enclosure_id, animal_id, kind, occurred_at, note or None),
+            """INSERT INTO care_event (enclosure_id, animal_id, kind, occurred_at, note, logged_by_user_id)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (enclosure_id, animal_id, kind, occurred_at, note or None, current_user_id()),
         )
         if kind == "feeding":
             conn.execute(
@@ -503,14 +509,15 @@ def list_animal_metric_entries(animal_id: int, field: str) -> list[dict]:
     animal_metric_field_info(field)  # validates `field` before the f-string below
     with get_connection() as conn:
         rows = conn.execute(
-            f"SELECT id, occurred_at, {field} AS value FROM animal_log "
+            f"SELECT id, occurred_at, {field} AS value, logged_by_user_id FROM animal_log "
             f"WHERE animal_id = ? AND {field} IS NOT NULL ORDER BY occurred_at DESC LIMIT ?",
             (animal_id, _DETAIL_ENTRY_LIMIT),
         ).fetchall()
     entries = []
     for row in rows:
         local_date, local_time = _utc_to_local_parts(row["occurred_at"])
-        entries.append({"id": row["id"], "date": local_date, "time": local_time, "value": row["value"]})
+        entries.append({"id": row["id"], "date": local_date, "time": local_time, "value": row["value"],
+                        "logged_by_user_id": row["logged_by_user_id"]})
     return entries
 
 
@@ -521,8 +528,8 @@ def add_animal_metric_entry(animal_id: int, field: str, day: str, slot: str, val
         if animal is None:
             raise ValueError("Animal not found.")
         conn.execute(
-            f"INSERT INTO animal_log (animal_id, occurred_at, {field}) VALUES (?, ?, ?)",
-            (animal_id, _period_slot_utc_stamp(day, slot), value),
+            f"INSERT INTO animal_log (animal_id, occurred_at, {field}, logged_by_user_id) VALUES (?, ?, ?, ?)",
+            (animal_id, _period_slot_utc_stamp(day, slot), value, current_user_id()),
         )
 
 
@@ -550,7 +557,7 @@ def delete_animal_metric_entry(entry_id: int, field: str) -> None:
 def list_animal_condition_entries(animal_id: int) -> list[dict]:
     with get_connection() as conn:
         rows = conn.execute(
-            "SELECT id, occurred_at, condition, note FROM animal_log "
+            "SELECT id, occurred_at, condition, note, logged_by_user_id FROM animal_log "
             "WHERE animal_id = ? AND condition IS NOT NULL ORDER BY occurred_at DESC LIMIT ?",
             (animal_id, _DETAIL_ENTRY_LIMIT),
         ).fetchall()
@@ -560,6 +567,7 @@ def list_animal_condition_entries(animal_id: int) -> list[dict]:
         entries.append({
             "id": row["id"], "date": local_date, "time": local_time,
             "condition": row["condition"], "note": row["note"] or "",
+            "logged_by_user_id": row["logged_by_user_id"],
         })
     return entries
 
@@ -569,8 +577,9 @@ def add_animal_condition_entry(animal_id: int, day: str, slot: str, condition: s
         raise ValueError(f"Unknown Condition: {condition!r}")
     with get_connection() as conn:
         conn.execute(
-            "INSERT INTO animal_log (animal_id, occurred_at, condition, note) VALUES (?, ?, ?, ?)",
-            (animal_id, _period_slot_utc_stamp(day, slot), condition, note or None),
+            """INSERT INTO animal_log (animal_id, occurred_at, condition, note, logged_by_user_id)
+               VALUES (?, ?, ?, ?, ?)""",
+            (animal_id, _period_slot_utc_stamp(day, slot), condition, note or None, current_user_id()),
         )
 
 

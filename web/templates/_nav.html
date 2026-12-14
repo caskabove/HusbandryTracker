@@ -1,11 +1,16 @@
+{# Main menu (see CONTEXT.md: Role, App Admin; ADR 0065; RHA-131). Each Role sees only what it can
+   use: Admin is the Admin's alone, so a Keeper never follows a link to a 403. #}
 <nav>
     <a href="/" {% if nav_current == "dashboard" %}aria-current="page"{% endif %}>Dashboard</a>
-    <a href="/admin/enclosures" {% if nav_current == "enclosures" %}aria-current="page"{% endif %}>Rooms and Enclosures</a>
-    <a href="/admin" {% if nav_current == "control" %}aria-current="page"{% endif %}>Plugs and Sensors</a>
+    <a href="/admin/enclosures" {% if nav_current == "enclosures" %}aria-current="page"{% endif %}>Enclosures</a>
+    {% if can_edit(request) %}
+    <a href="/admin" {% if nav_current == "control" %}aria-current="page"{% endif %}>Devices</a>
+    {% endif %}
+    <a href="/account" {% if nav_current == "account" %}aria-current="page"{% endif %}>Account</a>
+    {% if is_admin(request) %}
     <a href="/admin/app" {% if nav_current == "app_admin" %}aria-current="page"{% endif %}>Admin</a>
-    <a href="/settings" {% if nav_current == "settings" %}aria-current="page"{% endif %}>Settings</a>
-    <a href="/help" {% if nav_current == "help" %}aria-current="page"{% endif %}>Help</a>
-    <a href="/about" {% if nav_current == "about" %}aria-current="page"{% endif %}>About</a>
+    {% endif %}
+    <a href="/help" {% if nav_current in ("help", "guide") %}aria-current="page"{% endif %}>Help</a>
     {% if request.state.user %}
     <span class="nav-user">{{ request.state.user.username }} ({{ request.state.user.role }})
         <form method="post" action="/logout" class="inline-form"><button type="submit">Log Out</button></form>

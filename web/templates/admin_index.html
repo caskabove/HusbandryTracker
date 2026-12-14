@@ -3,14 +3,14 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Husbandry Tracker Plugs and Sensors</title>
+    <title>Husbandry Tracker Devices</title>
     <link rel="stylesheet" href="/static/style.css?v={{ asset_version }}">
 </head>
 <body>
     {% import "_plug_cycles_macro.html" as plug_cycles %}
     <header class="page-header">
         <img src="{{ logo_url() }}?v={{ asset_version }}" alt="CaskAbove Chameleons" class="header-logo">
-        <h1>Husbandry Tracker Plugs and Sensors</h1>
+        <h1>Husbandry Tracker Devices</h1>
         {% set nav_current = "control" %}{% include "_nav.html" %}
     </header>
 
@@ -62,18 +62,23 @@
                             {% endfor %}
                             {% if not ns.any %}not set{% endif %}
                         </td>
+                        {% set can_edit = s.parent_kind == 'enclosure' or is_admin(request) %}
                         <td>
+                            {% if can_edit %}
                             <form method="post" action="/admin/{{ 'sensors' if s.parent_kind == 'enclosure' else 'room-sensors' }}/{{ s.id }}/dashboard-visibility" class="inline-form">
                                 <input type="hidden" name="{{ 'enclosure_id' if s.parent_kind == 'enclosure' else 'room_id' }}" value="{{ s.enclosure_id if s.parent_kind == 'enclosure' else s.room_id }}">
                                 <input type="checkbox" name="show_on_dashboard" value="true" onchange="this.form.submit()" {% if s.show_on_dashboard %}checked{% endif %} title="Show this Sensor's Reading on the Dashboard">
                             </form>
+                            {% else %}{{ "Yes" if s.show_on_dashboard else "No" }}{% endif %}
                         </td>
                         <td>
+                            {% if can_edit %}
                             <a href="/admin/{{ 'sensors' if s.parent_kind == 'enclosure' else 'room-sensors' }}/{{ s.id }}/edit">edit</a> ·
                             <form method="post" action="/admin/{{ 'sensors' if s.parent_kind == 'enclosure' else 'room-sensors' }}/{{ s.id }}/delete" class="inline-form">
                                 <input type="hidden" name="{{ 'enclosure_id' if s.parent_kind == 'enclosure' else 'room_id' }}" value="{{ s.enclosure_id if s.parent_kind == 'enclosure' else s.room_id }}">
                                 <button type="submit" class="danger-small">remove</button>
                             </form>
+                            {% endif %}
                         </td>
                     </tr>
                 {% else %}
@@ -90,6 +95,7 @@
                button, only ever hitting the Smart (relay/USB) members — Always-On Outlets have no
                relay to command. #}
             {% for g in plug_groups %}
+            {% set group_admin = not g.room_id or is_admin(request) %}
             <details open>
                 <summary>{{ g.name }} <span class="empty">({{ g.parent_label }}, {{ g.members|length }} outlets)</span></summary>
                 <table class="admin-table">
@@ -100,12 +106,13 @@
                             <td class="admin-table-primary">{{ m.label }}</td>
                             <td>{{ m.purpose }}</td>
                             <td>{% if m.tracking_mode == "smart" %}Smart{% else %}Always-On{% endif %}</td>
-                            <td><a href="/admin/plugs/{{ m.id }}/edit">edit</a></td>
+                            <td>{% if group_admin %}<a href="/admin/plugs/{{ m.id }}/edit">edit</a>{% endif %}</td>
                         </tr>
                     {% endfor %}
                     </tbody>
                 </table>
                 {% set group_blocked = not is_plugin_active("tuya_lan") %}
+                {% if group_admin %}
                 <form method="post" action="/admin/plug-groups/{{ g.id }}/command" class="admin-form plug-command-form">
                     <button type="submit" name="is_on" value="true" {% if group_blocked %}disabled{% endif %}>All On</button>
                     <button type="submit" name="is_on" value="false" {% if group_blocked %}disabled{% endif %}>All Off</button>
@@ -116,9 +123,10 @@
                 <form method="post" action="/admin/plug-groups/{{ g.id }}/delete" class="admin-form danger-form" onsubmit="return confirm('Delete Plug Group {{ g.name }}? Its {{ g.members|length }} Plug(s) stay, ungrouped.');">
                     <button type="submit" class="danger">Delete Group (keeps Plugs)</button>
                 </form>
+                {% endif %}
             </details>
             {% else %}
-            <p class="empty">No Plug Groups yet — add one on <a href="/admin/app">Admin</a> for a multi-outlet power strip.</p>
+            <p class="empty">No Plug Groups yet — add one below for a multi-outlet power strip.</p>
             {% endfor %}
         </section>
 
@@ -157,7 +165,7 @@
                                 {% endif %}
                             {% endif %}
                         </td>
-                        <td><a href="/admin/plugs/{{ p.id }}/edit">edit</a></td>
+                        <td>{% if not p.room_id or is_admin(request) %}<a href="/admin/plugs/{{ p.id }}/edit">edit</a>{% endif %}</td>
                     </tr>
                 {% else %}
                     <tr><td colspan="6" class="empty">No plugs yet — add one below.</td></tr>
@@ -194,7 +202,7 @@
                         <select name="parent_type"
                                 onchange="onToggleChange(this, 'enclosure', 'add-sensor-global-enclosure', 'add-sensor-global-room'); if (this.value === 'enclosure') { onGlobalSensorEnclosureChange(document.getElementById('add-sensor-global-enclosure-select'), 'add-sensor-global-species-profile', 'add-sensor-global-zone-wrap', 'add-sensor-global-zone'); }">
                             <option value="enclosure" selected>Enclosure</option>
-                            <option value="room">Room</option>
+                            {% if is_admin(request) %}<option value="room">Room</option>{% endif %}
                         </select>
                     </label>
                     <div id="add-sensor-global-enclosure" class="mode-fields">
@@ -309,7 +317,7 @@
                         <label>Belongs to
                             <select id="add-plug-parent-type" name="parent_type" onchange="onToggleChange(this, 'room', 'add-plug-room', 'add-plug-enclosures'); clearPlugParentError('add-plug-enclosures', 'add-plug-parent-error')">
                                 <option value="enclosures" selected>Enclosure(s)</option>
-                                <option value="room">Room</option>
+                                {% if is_admin(request) %}<option value="room">Room</option>{% endif %}
                             </select>
                         </label>
                         <div id="add-plug-enclosures" class="mode-fields" onclick="clearPlugParentError('add-plug-enclosures', 'add-plug-parent-error')">
@@ -355,7 +363,7 @@
                             <label>Tuya local_key <input type="text" name="tuya_local_key" required></label>
                             <div class="discover-device" data-plugin="tuya_lan">
                                 <p class="empty">Pick a plug from your imported Key File below, or type its details.
-                                    No Key File yet? <a href="/admin/plugins/tuya_lan#devices">Import one on the Tuya plugin page</a>.</p>
+                                    No Key File yet? {% if is_admin(request) %}<a href="/admin/plugins/tuya_lan#devices">Import one on the Tuya plugin page</a>{% else %}The Admin imports it on the Tuya plugin page{% endif %}.</p>
                             </div>
                             <label>LAN IP (optional) <input type="text" name="tuya_ip_address" placeholder="leave blank for auto-discovery"></label>
                         </div>
@@ -402,6 +410,77 @@
                     port) for the others. Check any number of Enclosures if one physical switch covers several
                     tubs at once ("everything on one switch"), or pick Room instead for a genuinely room-wide
                     fixture not tied to specific tubs.</p>
+            </details>
+        </section>
+
+        <section class="admin-card">
+            <details>
+                <summary>+ Add Plug Group</summary>
+                <form method="post" action="/admin/plug-groups" class="admin-form"
+                      onsubmit="return validatePlugParentOnSubmit(event, 'add-plug-group-parent-type', 'add-plug-group-enclosures', 'add-plug-group-parent-error')">
+                    <label>Group name <input type="text" name="name" placeholder="e.g. Reef" required></label>
+                    <label>Belongs to
+                        <select id="add-plug-group-parent-type" name="parent_type" onchange="onToggleChange(this, 'room', 'add-plug-group-room', 'add-plug-group-enclosures'); clearPlugParentError('add-plug-group-enclosures', 'add-plug-group-parent-error')">
+                            <option value="enclosures" selected>Enclosure(s)</option>
+                            {% if is_admin(request) %}<option value="room">Room</option>{% endif %}
+                        </select>
+                    </label>
+                    <div id="add-plug-group-enclosures" class="mode-fields" onclick="clearPlugParentError('add-plug-group-enclosures', 'add-plug-group-parent-error')">
+                        {% for e in enclosures %}
+                        <label class="checkbox"><input type="checkbox" name="enclosure_ids" value="{{ e.id }}"> {{ e.name }}</label>
+                        {% endfor %}
+                    </div>
+                    <div id="add-plug-group-room" class="mode-fields" style="display:none">
+                        <label>Room
+                            <select name="room_id" disabled>
+                                {% for r in rooms %}
+                                <option value="{{ r.id }}">{{ r.name }}</option>
+                                {% endfor %}
+                            </select>
+                        </label>
+                    </div>
+                    <p id="add-plug-group-parent-error" class="field-error-message" style="display:none">
+                        Pick a Room, or check one or more Enclosures, above.</p>
+                    <p class="empty">Every outlet in this Group shares one Enclosure/Room assignment — see CONTEXT.md: Plug Group.</p>
+
+                    <label>Tuya device_id <input type="text" name="tuya_device_id" required></label>
+                    <label>Tuya local_key <input type="text" name="tuya_local_key" required></label>
+                    <div class="discover-device" data-plugin="tuya_lan">
+                        <p class="empty">Pick a plug from your imported Key File below, or type its details.
+                            No Key File yet? {% if is_admin(request) %}<a href="/admin/plugins/tuya_lan#devices">Import one on the Tuya plugin page</a>{% else %}The Admin imports it on the Tuya plugin page{% endif %}.</p>
+                    </div>
+                    <label>LAN IP (optional) <input type="text" name="tuya_ip_address" placeholder="leave blank for auto-discovery"></label>
+
+                    <p class="empty"><strong>3 relay-controlled outlets</strong> (DPS keys default 1/2/3 — confirm with Probe if unsure):</p>
+                    <label>Outlet 1 label <input type="text" name="relay1_label" value="Outlet 1"></label>
+                    <label>Outlet 1 purpose <input type="text" name="relay1_purpose" list="purpose-options" required></label>
+                    <label>Outlet 1 DPS key <input type="text" name="relay1_dps" value="1" style="width:3em"></label>
+                    <label>Outlet 2 label <input type="text" name="relay2_label" value="Outlet 2"></label>
+                    <label>Outlet 2 purpose <input type="text" name="relay2_purpose" list="purpose-options" required></label>
+                    <label>Outlet 2 DPS key <input type="text" name="relay2_dps" value="2" style="width:3em"></label>
+                    <label>Outlet 3 label <input type="text" name="relay3_label" value="Outlet 3"></label>
+                    <label>Outlet 3 purpose <input type="text" name="relay3_purpose" list="purpose-options" required></label>
+                    <label>Outlet 3 DPS key <input type="text" name="relay3_dps" value="3" style="width:3em"></label>
+
+                    <p class="empty"><strong>USB outlet</strong> (DPS key defaults 7):</p>
+                    <label>USB label <input type="text" name="usb_label" value="USB"></label>
+                    <label>USB purpose <input type="text" name="usb_purpose" list="purpose-options" required></label>
+                    <label>USB DPS key <input type="text" name="usb_dps" value="7" style="width:3em"></label>
+
+                    <p class="empty"><strong>3 hardwired Always-On outlets</strong> (no DPS key — nothing Tuya can see or control):</p>
+                    <label>Always-On 1 label <input type="text" name="ao1_label" value="Always-On 1"></label>
+                    <label>Always-On 1 purpose <input type="text" name="ao1_purpose" list="purpose-options" required></label>
+                    <label>Always-On 2 label <input type="text" name="ao2_label" value="Always-On 2"></label>
+                    <label>Always-On 2 purpose <input type="text" name="ao2_purpose" list="purpose-options" required></label>
+                    <label>Always-On 3 label <input type="text" name="ao3_label" value="Always-On 3"></label>
+                    <label>Always-On 3 purpose <input type="text" name="ao3_purpose" list="purpose-options" required></label>
+
+                    {# purpose-options: the datalist under Add Plug above. #}
+                    <button type="submit">Create Plug Group</button>
+                </form>
+                <p class="empty">Only one Plug Group Template exists today: 3 relay outlets + USB + 3 hardwired
+                    always-on outlets, all sharing one Tuya device_id/local_key. All labels/purposes below are
+                    pre-filled but fully editable before saving.</p>
             </details>
         </section>
     </main>

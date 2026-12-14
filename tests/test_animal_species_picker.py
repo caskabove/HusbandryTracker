@@ -115,7 +115,7 @@ def test_edit_animal_changes_and_clears_the_species_pick(temp_db):
 # --- rendering -----------------------------------------------------------------------------------
 
 def test_add_animal_form_has_the_picker_with_fill_data(temp_db):
-    html = _html(admin_routes.admin_app(_request("/admin/app/")))
+    html = _html(admin_routes.admin_enclosures(_request("/admin/enclosures")))
     assert '<select name="species_profile" onchange="onAnimalSpeciesPick(this)">' in html
     assert '<option value="ball_python" data-common="Ball Python" data-scientific="Python regius">Ball Python</option>' in html
     assert '<option value="snake_other">Snake (other/unlisted)</option>' in html

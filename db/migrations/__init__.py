@@ -55,6 +55,10 @@ from db.migrations import m0031_enclosure_note
 from db.migrations import m0032_user_theme
 from db.migrations import m0033_plugin_settings_and_known_devices
 from db.migrations import m0034_drop_tuya_cloud_credentials
+from db.migrations import m0035_keeper_role
+from db.migrations import m0036_record_ownership
+from db.migrations import m0037_guest_accounts
+from db.migrations import m0038_per_keeper_alerts
 
 MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (1, "action_tracking", m0001_action_tracking.migrate),
@@ -91,6 +95,10 @@ MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (32, "user_theme", m0032_user_theme.migrate),
     (33, "plugin_settings_and_known_devices", m0033_plugin_settings_and_known_devices.migrate),
     (34, "drop_tuya_cloud_credentials", m0034_drop_tuya_cloud_credentials.migrate),
+    (35, "keeper_role", m0035_keeper_role.migrate),
+    (36, "record_ownership", m0036_record_ownership.migrate),
+    (37, "guest_accounts", m0037_guest_accounts.migrate),
+    (38, "per_keeper_alerts", m0038_per_keeper_alerts.migrate),
 ]
 
 LATEST_VERSION = MIGRATIONS[-1][0]

@@ -4,6 +4,7 @@ conventions). See CONTEXT.md: User Account, Role, Session, Audit Log; ADR 0058; 
 """
 from __future__ import annotations
 
+import re
 import secrets
 import sys
 from pathlib import Path
@@ -11,7 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from argon2 import PasswordHasher
-from argon2.exceptions import VerifyMismatchError
+from argon2.exceptions import InvalidHashError, VerifyMismatchError
 
 from db.db import get_connection
 
@@ -30,7 +31,8 @@ def hash_password(password: str) -> str:
 def verify_password(password: str, password_hash: str) -> bool:
     try:
         return _hasher.verify(password_hash, password)
-    except VerifyMismatchError:
+    except (VerifyMismatchError, InvalidHashError):
+        # InvalidHashError: a Guest Account whose owner hasn't set a password yet ("!").
         return False
 
 
@@ -38,7 +40,7 @@ def has_any_admin() -> bool:
     """True once at least one active admin exists — the first-run gate AuthMiddleware checks on
     every request (see web/auth.py). Derived live from table state, same "no persisted flag"
     shape as admin_queries.is_fresh_install(); safe to recompute because set_user_active() and
-    set_user_role() below never let the active-admin count reach zero once it's above zero."""
+    hand_over_admin() below never leave an install without its one active Admin."""
     with get_connection() as conn:
         (count,) = conn.execute(
             "SELECT COUNT(*) FROM user WHERE role = 'admin' AND is_active = 1"
@@ -47,8 +49,11 @@ def has_any_admin() -> bool:
 
 
 def list_users() -> list[dict]:
+    """The Admin and Keepers, for App Admin's Users card. Guest Accounts are left out: each is
+    managed by its own keeper on their Account page (see CONTEXT.md: Guest Account)."""
     with get_connection() as conn:
-        rows = conn.execute("SELECT * FROM user ORDER BY username COLLATE NOCASE").fetchall()
+        rows = conn.execute(
+            "SELECT * FROM user WHERE role != 'guest' ORDER BY username COLLATE NOCASE").fetchall()
     return [dict(row) for row in rows]
 
 
@@ -64,12 +69,21 @@ def get_user_by_id(user_id: int) -> dict | None:
     return dict(row) if row else None
 
 
-def create_user(username: str, password: str, role: str) -> int:
+ROLES = ("admin", "keeper")
+
+
+def create_user(username: str, password: str, role: str = "keeper") -> int:
+    """Creates a Keeper, or the install's one Admin when none exists yet (first-run setup).
+    A later Admin only ever comes from hand_over_admin() (see CONTEXT.md: Role; ADR 0065)."""
     username = username.strip()
     if not username:
         raise ValueError("Enter a username.")
-    if role not in ("admin", "user"):
+    if role not in ROLES:
         raise ValueError("Pick a valid role.")
+    if role == "admin" and has_any_admin():
+        raise ValueError("An install has exactly one Admin; hand the Admin role over instead.")
+    if username.lower().endswith("-guest"):
+        raise ValueError('Names ending in "-guest" are kept for Guest Accounts.')
     if len(password) < 8:
         raise ValueError("Password must be at least 8 characters.")
     with get_connection() as conn:
@@ -79,18 +93,25 @@ def create_user(username: str, password: str, role: str) -> int:
             "INSERT INTO user (username, password_hash, role) VALUES (?, ?, ?)",
             (username, hash_password(password), role),
         )
+        if role == "admin":
+            # Enclosures made before the first Admin existed (an upgraded install) have no Owner
+            # yet; they're the Admin's (see CONTEXT.md: Enclosure; RHA-132). Likewise an install-wide
+            # ntfy topic set before then becomes the Admin's own (RHA-134).
+            conn.execute("UPDATE enclosure SET owner_user_id = ? WHERE owner_user_id IS NULL", (cur.lastrowid,))
+            conn.execute("UPDATE user SET ntfy_topic = (SELECT ntfy_topic FROM app_setting WHERE id = 1) "
+                         "WHERE id = ?", (cur.lastrowid,))
+        _create_guest_account(conn, cur.lastrowid, username)
         return cur.lastrowid
 
 
-def _active_admin_count(conn, excluding_user_id: int | None = None) -> int:
-    if excluding_user_id is None:
-        (count,) = conn.execute("SELECT COUNT(*) FROM user WHERE role = 'admin' AND is_active = 1").fetchone()
-    else:
-        (count,) = conn.execute(
-            "SELECT COUNT(*) FROM user WHERE role = 'admin' AND is_active = 1 AND id != ?",
-            (excluding_user_id,),
-        ).fetchone()
-    return count
+def _create_guest_account(conn, owner_id: int, owner_username: str) -> None:
+    """Every Admin or Keeper comes with exactly one Guest Account, off and with no password until
+    its owner turns it on (see CONTEXT.md: Guest Account; RHA-133)."""
+    from db.migrations.m0037_guest_accounts import NO_PASSWORD, guest_username
+    conn.execute(
+        "INSERT INTO user (username, password_hash, role, is_active, guest_of_user_id) VALUES (?, ?, 'guest', 0, ?)",
+        (guest_username(conn, owner_username), NO_PASSWORD, owner_id),
+    )
 
 
 def set_user_active(user_id: int, is_active: bool) -> None:
@@ -98,11 +119,27 @@ def set_user_active(user_id: int, is_active: bool) -> None:
         row = conn.execute("SELECT role, is_active FROM user WHERE id = ?", (user_id,)).fetchone()
         if row is None:
             raise ValueError("User not found.")
-        if not is_active and row["role"] == "admin" and row["is_active"] and _active_admin_count(conn, user_id) == 0:
-            raise ValueError("Can't disable the last active admin.")
+        if not is_active and row["role"] == "admin" and row["is_active"]:
+            raise ValueError("Can't disable the Admin. Hand the Admin role to a Keeper first.")
+        if not is_active:
+            # A leaving keeper is disabled, never deleted, and only once their Enclosures have a new
+            # Owner, so nothing is left that no active account looks after (ADR 0065).
+            (owned,) = conn.execute(
+                "SELECT COUNT(*) FROM enclosure WHERE owner_user_id = ?", (user_id,)).fetchone()
+            if owned:
+                raise ValueError(f"This Keeper still owns {owned} Enclosure(s). "
+                                 "Give them a new Owner before disabling the account.")
         conn.execute("UPDATE user SET is_active = ? WHERE id = ?", (int(is_active), user_id))
+        guest = None
+        if not is_active:
+            # Disabling a keeper also turns off their Guest Account (ADR 0065).
+            guest = conn.execute("SELECT id FROM user WHERE guest_of_user_id = ?", (user_id,)).fetchone()
+            if guest is not None:
+                conn.execute("UPDATE user SET is_active = 0 WHERE id = ?", (guest["id"],))
     if not is_active:
         delete_all_sessions_for_user(user_id)
+        if guest is not None:
+            delete_all_sessions_for_user(guest["id"])
 
 
 def set_user_theme(user_id: int, theme: str | None) -> None:
@@ -114,16 +151,20 @@ def set_user_theme(user_id: int, theme: str | None) -> None:
         conn.execute("UPDATE user SET theme = ? WHERE id = ?", (theme or None, user_id))
 
 
-def set_user_role(user_id: int, role: str) -> None:
-    if role not in ("admin", "user"):
-        raise ValueError("Pick a valid role.")
+def hand_over_admin(from_user_id: int, to_user_id: int) -> None:
+    """Makes an active Keeper the install's Admin and the current Admin a Keeper, in one
+    transaction, so there's never zero or two Admins (see CONTEXT.md: Role; ADR 0065)."""
     with get_connection() as conn:
-        row = conn.execute("SELECT role, is_active FROM user WHERE id = ?", (user_id,)).fetchone()
-        if row is None:
+        current = conn.execute("SELECT role, is_active FROM user WHERE id = ?", (from_user_id,)).fetchone()
+        target = conn.execute("SELECT role, is_active FROM user WHERE id = ?", (to_user_id,)).fetchone()
+        if current is None or current["role"] != "admin" or not current["is_active"]:
+            raise ValueError("Only the Admin can hand over the Admin role.")
+        if target is None:
             raise ValueError("User not found.")
-        if role == "user" and row["role"] == "admin" and row["is_active"] and _active_admin_count(conn, user_id) == 0:
-            raise ValueError("Can't demote the last active admin.")
-        conn.execute("UPDATE user SET role = ? WHERE id = ?", (role, user_id))
+        if target["role"] != "keeper" or not target["is_active"]:
+            raise ValueError("The Admin role can only go to an active Keeper.")
+        conn.execute("UPDATE user SET role = 'keeper' WHERE id = ?", (from_user_id,))
+        conn.execute("UPDATE user SET role = 'admin' WHERE id = ?", (to_user_id,))
 
 
 def reset_user_password(user_id: int, new_password: str) -> None:
@@ -150,9 +191,12 @@ def get_session_user(token: str) -> dict | None:
     for a now-disabled user resolves to None without being deleted outright — re-enabling the
     account should not require logging in again."""
     with get_connection() as conn:
+        # A Guest Account's session also needs its keeper's account to be active.
         row = conn.execute(
             """SELECT u.* FROM session s JOIN user u ON u.id = s.user_id
-               WHERE s.token = ? AND u.is_active = 1""",
+               WHERE s.token = ? AND u.is_active = 1
+                 AND (u.guest_of_user_id IS NULL OR EXISTS (
+                      SELECT 1 FROM user o WHERE o.id = u.guest_of_user_id AND o.is_active = 1))""",
             (token,),
         ).fetchone()
         if row is None:
@@ -200,3 +244,66 @@ def is_rate_limited(username: str, ip_address: str | None) -> bool:
             (username, ip_address),
         ).fetchone()
     return count >= _RATE_LIMIT_MAX_ATTEMPTS
+
+
+def list_owner_choices() -> list[dict]:
+    """Active accounts that can own an Enclosure: the Admin and every active Keeper."""
+    with get_connection() as conn:
+        return [dict(row) for row in conn.execute(
+            """SELECT id, username, role FROM user WHERE is_active = 1 AND role IN ('admin', 'keeper')
+               ORDER BY role = 'keeper', username COLLATE NOCASE""")]
+
+
+GUEST_MODES = ("read_only", "editable")
+
+
+def get_guest_account(owner_id: int) -> dict | None:
+    """The owner's Guest Account, with has_password (False until the owner first sets one)."""
+    from db.migrations.m0037_guest_accounts import NO_PASSWORD
+    with get_connection() as conn:
+        row = conn.execute("SELECT * FROM user WHERE guest_of_user_id = ?", (owner_id,)).fetchone()
+    if row is None:
+        return None
+    guest = dict(row)
+    guest["has_password"] = guest["password_hash"] != NO_PASSWORD
+    return guest
+
+
+def set_guest_account(owner_id: int, is_active: bool, guest_mode: str, new_password: str = "") -> None:
+    """Turns the owner's Guest Account on or off, sets Read-only or Editable, and optionally sets a
+    new password (see CONTEXT.md: Guest Account; RHA-133). Turning it off, or changing its
+    password, signs it out everywhere; changing the mode applies on the guest's next page."""
+    if guest_mode not in GUEST_MODES:
+        raise ValueError("Pick Read-only or Editable.")
+    if new_password and len(new_password) < 8:
+        raise ValueError("Password must be at least 8 characters.")
+    guest = get_guest_account(owner_id)
+    if guest is None:
+        raise ValueError("This account has no Guest Account.")
+    if is_active and not guest["has_password"] and not new_password:
+        raise ValueError("Set a password before turning your Guest Account on.")
+    with get_connection() as conn:
+        conn.execute("UPDATE user SET is_active = ?, guest_mode = ? WHERE id = ?",
+                     (int(is_active), guest_mode, guest["id"]))
+        if new_password:
+            conn.execute("UPDATE user SET password_hash = ? WHERE id = ?", (hash_password(new_password), guest["id"]))
+    if not is_active or new_password:
+        delete_all_sessions_for_user(guest["id"])
+
+
+
+_NTFY_TOPIC = re.compile(r"[A-Za-z0-9_-]{1,64}")
+
+
+def set_alert_settings(user_id: int, ntfy_topic: str, receive_all_alerts: bool = False) -> None:
+    """The account's own Alerts (see CONTEXT.md: Alert; RHA-134): its ntfy topic (blank for none),
+    and for the Admin only, "receive every Alert"."""
+    ntfy_topic = ntfy_topic.strip()
+    if ntfy_topic and not _NTFY_TOPIC.fullmatch(ntfy_topic):
+        raise ValueError("An ntfy topic is up to 64 letters, numbers, dashes or underscores.")
+    with get_connection() as conn:
+        row = conn.execute("SELECT role FROM user WHERE id = ?", (user_id,)).fetchone()
+        if row is None or row["role"] == "guest":
+            raise ValueError("A Guest Account gets no Alerts of its own.")
+        conn.execute("UPDATE user SET ntfy_topic = ?, receive_all_alerts = ? WHERE id = ?",
+                     (ntfy_topic or None, int(receive_all_alerts and row["role"] == "admin"), user_id))

@@ -35,7 +35,7 @@ from schemas import enclosure_types as et
 from web.govee_refresh import refresh_sensors
 from web.add_pet import router as add_pet_router
 from web.admin import router as admin_router
-from web.auth import AuthMiddleware
+from web.auth import AuthMiddleware, is_admin
 from web.backfill import router as backfill_router
 from web.admin_queries import get_settings, is_fresh_install
 from web.image_storage import IMAGES_DIR
@@ -108,7 +108,8 @@ def dashboard(request: Request):
     # Setup Wizard (see CONTEXT.md: Setup Wizard; ADR 0031) — auto-triggers on a database with zero
     # Rooms and zero Enclosures. ?setup=skip (set by the Wizard's own "Skip for now" link) bypasses
     # this once so skipping actually lands on the dashboard instead of redirecting straight back.
-    if request.query_params.get("setup") != "skip" and is_fresh_install():
+    # The Setup Wizard is Admin-only (it sets up Rooms), so a Keeper just sees the empty Dashboard.
+    if request.query_params.get("setup") != "skip" and is_fresh_install() and is_admin(request):
         return RedirectResponse(url="/setup/", status_code=303)
     data = get_dashboard_data()
     return templates.TemplateResponse(
@@ -138,14 +139,22 @@ HELP_TOPICS: list[dict] = [
     {"slug": "enclosures", "title": "Enclosures", "summary": "The core unit — one per animal or tank, with its own Animals, Sensors, and Plugs."},
     {"slug": "plugs", "title": "Plugs", "summary": "Smart or manual outlets controlling heat, light, humidity, and more."},
     {"slug": "sensors", "title": "Sensors", "summary": "Tracking Temperature, Humidity, pH, and other metrics over time."},
-    {"slug": "accounts", "title": "Accounts and Login", "summary": "Admin vs. User accounts, and how to recover a lost password."},
+    {"slug": "accounts", "title": "Accounts and Login", "summary": "The Admin, Keepers and Guest Accounts, and how to recover a lost password."},
 ]
 _HELP_TOPICS_BY_SLUG = {topic["slug"]: topic for topic in HELP_TOPICS}
 
 
+# Help's index also carries what used to be the separate About page (RHA-131): which version is
+# installed (see version.py), so a user can tell whether they're on the latest release or quote it
+# when asking for help.
+RELEASES_URL = "https://github.com/caskabove/HusbandryTracker/releases"
+
+
 @app.get("/help")
 def help_index(request: Request):
-    return templates.TemplateResponse(request, "help_index.html", {"topics": HELP_TOPICS})
+    return templates.TemplateResponse(request, "help_index.html", {
+        "topics": HELP_TOPICS, "app_version": APP_VERSION, "releases_url": RELEASES_URL,
+    })
 
 
 @app.get("/help/{slug}")
@@ -157,23 +166,32 @@ def help_topic(request: Request, slug: str):
     return templates.TemplateResponse(request, "help.html", {"title": topic["title"], "content_html": content_html})
 
 
-# About — which version is installed (see version.py for where APP_VERSION comes from), so a user
-# can tell whether they're on the latest release or quote it when asking for help.
-RELEASES_URL = "https://github.com/caskabove/HusbandryTracker/releases"
-
-
 @app.get("/about")
-def about(request: Request):
-    return templates.TemplateResponse(
-        request, "about.html", {"app_version": APP_VERSION, "releases_url": RELEASES_URL}
-    )
+def about():
+    """Old About page, folded into Help (RHA-131); kept so bookmarks still land somewhere."""
+    return RedirectResponse(url="/help#about", status_code=301)
 
 
-# Settings — per-user preferences, open to every logged-in user (unlike App Admin). Today that's
-# just the color Theme (see web/theme.py, CONTEXT.md: Theme; RHA-118).
+# Account — the logged-in User Account's own page, open to every Role (unlike App Admin). Today
+# that's the color Theme (see web/theme.py, CONTEXT.md: Theme; RHA-118).
 @app.get("/settings")
-def settings_page(request: Request, notice: str | None = None, error: str | None = None):
-    return templates.TemplateResponse(request, "settings.html", {
+def old_settings_page():
+    """The per-user Settings page is now the Account page (RHA-131); kept for old bookmarks."""
+    return RedirectResponse(url="/account", status_code=301)
+
+
+@app.get("/account")
+def account_page(request: Request, notice: str | None = None, error: str | None = None):
+    user = getattr(request.state, "user", None)
+    # The keeper's own Guest Account card (CONTEXT.md: Guest Account; RHA-133); a guest itself
+    # sees only its Theme.
+    guest = auth_q.get_guest_account(user["id"]) if user and user["role"] != "guest" else None
+    settings_row = get_settings() if guest is not None else None
+    return templates.TemplateResponse(request, "account.html", {
+        "guest": guest,
+        # Alerts card (RHA-134): the viewer's own topic, shown to the Admin and Keepers only.
+        "alerts_user": auth_q.get_user_by_id(user["id"]) if guest is not None else None,
+        "ntfy_server_url": settings_row["ntfy_server_url"] if settings_row else None,
         "themes": THEMES,
         "default_swatch": DEFAULT_SWATCH,
         "current_theme": theme_for_request(request),
@@ -182,17 +200,46 @@ def settings_page(request: Request, notice: str | None = None, error: str | None
     })
 
 
-@app.post("/settings/theme")
-def settings_set_theme(request: Request, theme: str = Form("")):
+@app.post("/account/theme")
+def account_set_theme(request: Request, theme: str = Form("")):
     user = getattr(request.state, "user", None)
     if user is None:
         return RedirectResponse(url="/login", status_code=303)
     try:
         auth_q.set_user_theme(user["id"], theme)
     except ValueError as exc:
-        return RedirectResponse(url=f"/settings?error={quote(str(exc))}", status_code=303)
+        return RedirectResponse(url=f"/account?error={quote(str(exc))}", status_code=303)
     label = THEMES[theme]["label"] if theme else "Default"
-    return RedirectResponse(url=f"/settings?notice={quote(f'Theme set to {label}.')}", status_code=303)
+    return RedirectResponse(url=f"/account?notice={quote(f'Theme set to {label}.')}", status_code=303)
+
+
+@app.post("/account/alerts")
+def account_set_alerts(request: Request, ntfy_topic: str = Form(""), receive_all_alerts: bool = Form(False)):
+    """The account's own Alert topic, and the Admin's "receive every Alert" switch (see CONTEXT.md:
+    Alert; RHA-134). A guest can't reach this (web/auth.py's allow-list)."""
+    user = request.state.user
+    try:
+        auth_q.set_alert_settings(user["id"], ntfy_topic, receive_all_alerts)
+    except ValueError as exc:
+        return RedirectResponse(url=f"/account?error={quote(str(exc))}#alerts", status_code=303)
+    return RedirectResponse(url=f"/account?notice={quote('Alerts saved.')}#alerts", status_code=303)
+
+
+@app.post("/account/guest")
+def account_set_guest(request: Request, is_active: bool = Form(False), guest_mode: str = Form("read_only"),
+                      new_password: str = Form(""), confirm_password: str = Form("")):
+    """The keeper's own Guest Account: on or off, Read-only or Editable, and its password (see
+    CONTEXT.md: Guest Account; RHA-133). A guest can't reach this (web/auth.py's allow-list)."""
+    user = request.state.user
+    if new_password != confirm_password:
+        return RedirectResponse(url=f"/account?error={quote('Passwords do not match.')}#guest", status_code=303)
+    try:
+        auth_q.set_guest_account(user["id"], is_active, guest_mode, new_password)
+    except ValueError as exc:
+        return RedirectResponse(url=f"/account?error={quote(str(exc))}#guest", status_code=303)
+    auth_q.log_audit("guest_account_changed", actor_user_id=user["id"],
+                     detail=f"{'on' if is_active else 'off'}, {guest_mode}{', new password' if new_password else ''}")
+    return RedirectResponse(url=f"/account?notice={quote('Guest Account saved.')}#guest", status_code=303)
 
 
 async def _refresh_smart_sensors(column: str, entity_id: int) -> str | None:

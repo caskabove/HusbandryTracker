@@ -97,3 +97,4 @@ class EnclosureRead(EnclosureBase):
     spot_clean_nag_last_date: str | None = None
     deep_clean_nag_count: int = 0
     deep_clean_nag_last_date: str | None = None
+    owner_user_id: int | None = None  # the Owner (see CONTEXT.md: Enclosure; RHA-132)

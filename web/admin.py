@@ -24,7 +24,8 @@ from schemas import enclosure_types as et
 from schemas import species_profile_kb as skb
 from web import admin_queries as q
 from web import auth_queries as authq
-from web.auth import require_admin
+from web.auth import is_admin, require_admin
+from web import ownership as own
 from web import gene_catalog_queries as gcq
 from web import genetics_queries as genq
 from web import lineage_queries as linq
@@ -188,39 +189,28 @@ def admin_index(request: Request):
 
 @router.get("/app")
 def admin_app(request: Request):
-    # See CONTEXT.md: App Admin; ADR 0048/0049 — the entity-independent home for cross-cutting app
-    # config, and for the global "create a new X" Add forms with no more specific listing page of
-    # their own (Add Animal, Add Plug Group), distinct from the per-entity Admin-page sense used
-    # elsewhere in CONTEXT.md. Plugins was the first card moved here (ADR 0048); Settings, Tuya
-    # Cloud Credentials, and every global Add form followed (ADR 0049) — ADR 0055 then moved Add
-    # Room/Enclosure back to Rooms and Enclosures and Add Sensor/Plug back to Plugs and Sensors,
-    # next to the tables they create rows for. Admin also carries its own copies of Add Room/
-    # Enclosure/Sensor/Plug now, so every Add form is reachable from here without hunting down its
-    # table's own page — same POST endpoints as the originals, so a submission here behaves
-    # identically (including where its error redirect lands). enclosures/rooms/plug_groups here
-    # back those Belongs-to/Plug-Group pickers (and Add Animal's/Add Plug Group's own), not any
-    # listing on this page.
+    # See CONTEXT.md: App Admin; ADR 0048/0049/0055/0065. Admin-only, and holds only what the Admin
+    # alone may do: Users, Knowledge Base, Gene Catalog, Plugins and App Settings. Every "Add X"
+    # form lives next to the table it adds to instead (Enclosures: Room, Enclosure, Animal, Add New
+    # Pet, Backfill; Devices: Sensor, Plug, Plug Group; RHA-131).
     context = {
         "plugins": plugin_catalog.list_plugins(),
-        "enclosures": q.list_enclosures(), "rooms": q.list_rooms(),
-        "plug_groups": q.list_plug_groups(),
         "settings": q.get_settings(),
         "users": authq.list_users(), "current_user": request.state.user,
-        "species_groups": skq.animal_species_groups(),
         "error": request.query_params.get("error"),
         "notice": request.query_params.get("notice"),
     }
-    context.update(skq.species_profile_js_context())
     return templates.TemplateResponse(request, "admin_app.html", context)
 
 
 @router.post("/app/users")
-def admin_create_user(username: str = Form(...), password: str = Form(...), role: str = Form("user")):
+def admin_create_user(username: str = Form(...), password: str = Form(...)):
+    """Adds a Keeper. The Admin is created only at first-run setup or by a handover (ADR 0065)."""
     try:
-        user_id = authq.create_user(username, password, role)
+        authq.create_user(username, password, "keeper")
     except ValueError as exc:
         return RedirectResponse(url=f"/admin/app/?error={quote(str(exc))}", status_code=303)
-    authq.log_audit("user_created", detail=f"{username} ({role})")
+    authq.log_audit("user_created", detail=f"{username} (keeper)")
     return RedirectResponse(url=f"/admin/app/?notice={quote(f'Created user {username}.')}#users", status_code=303)
 
 
@@ -237,16 +227,18 @@ def admin_set_user_active(request: Request, user_id: int, is_active: bool = Form
     return RedirectResponse(url="/admin/app/#users", status_code=303)
 
 
-@router.post("/app/users/{user_id}/role")
-def admin_set_user_role(request: Request, user_id: int, role: str = Form(...)):
+@router.post("/app/users/{user_id}/make-admin")
+def admin_hand_over_admin(request: Request, user_id: int):
+    """Hands the install's one Admin role to a Keeper; the current Admin becomes a Keeper and so
+    can no longer open App Admin, hence the redirect to the Dashboard (see ADR 0065)."""
     try:
-        authq.set_user_role(user_id, role)
+        authq.hand_over_admin(request.state.user["id"], user_id)
     except ValueError as exc:
         return RedirectResponse(url=f"/admin/app/?error={quote(str(exc))}#users", status_code=303)
     authq.log_audit(
-        "user_role_changed", actor_user_id=request.state.user["id"], detail=f"user {user_id} -> {role}",
+        "admin_handed_over", actor_user_id=request.state.user["id"], detail=f"user {user_id}",
     )
-    return RedirectResponse(url="/admin/app/#users", status_code=303)
+    return RedirectResponse(url="/", status_code=303)
 
 
 @router.post("/app/users/{user_id}/reset-password")
@@ -464,12 +456,11 @@ def admin_update_settings(
     ble_refresh_timeout_seconds: int = Form(30),
     alert_debounce_minutes: int = Form(10),
     ntfy_server_url: str = Form(""),
-    ntfy_topic: str = Form(""),
     schedule_drift_threshold_minutes: int = Form(15),
 ):
     try:
         q.update_settings(ble_refresh_timeout_seconds, alert_debounce_minutes,
-                           ntfy_server_url or None, ntfy_topic or None, schedule_drift_threshold_minutes)
+                           ntfy_server_url or None, schedule_drift_threshold_minutes)
     except ValueError as exc:
         return RedirectResponse(url=f"/admin/app/?error={quote(str(exc))}", status_code=303)
     return RedirectResponse(url="/admin/app/", status_code=303)
@@ -477,19 +468,23 @@ def admin_update_settings(
 
 @router.get("/enclosures")
 def admin_enclosures(request: Request):
-    """The Rooms and Enclosures page — the Enclosures card that used to sit on the Control Panel
+    """The Enclosures page (was Rooms and Enclosures) — the Enclosures card that used to sit on the Control Panel
     (see admin_index) plus the Rooms card that used to sit there too (see ADR 0033), plus the Add
     Room and Add Enclosure forms (see ADR 0055). The same /admin/enclosures path also takes the
     POST that creates an Enclosure."""
     enclosures = q.list_enclosures()
     rooms = q.list_rooms()
+    # A Keeper's Rooms table lists only the Rooms holding one of their Enclosures, and counts only
+    # their own Enclosures in each (see CONTEXT.md: Room; RHA-132).
+    visible_rooms = q.list_visible_rooms()
     enclosure_count_by_room: dict[int, int] = {}
     for e in enclosures:
         if e["room_id"]:
             enclosure_count_by_room[e["room_id"]] = enclosure_count_by_room.get(e["room_id"], 0) + 1
     context = {
-        "enclosures": enclosures, "rooms": rooms, "rooms_by_id": {r["id"]: r["name"] for r in rooms},
+        "enclosures": enclosures, "rooms": visible_rooms, "rooms_by_id": {r["id"]: r["name"] for r in rooms},
         "enclosure_count_by_room": enclosure_count_by_room,
+        "species_groups": skq.animal_species_groups(),  # Add Animal's species picker
         "error": request.query_params.get("error"),
     }
     context.update(skq.species_profile_js_context())
@@ -536,6 +531,8 @@ def admin_enclosure_detail(request: Request, enclosure_id: int):
         {
             "enclosure": enclosure, "care_kinds": CARE_EVENT_KINDS, "rooms": q.list_rooms(),
             "room_sensors": room_sensors,
+            # Only the Admin changes an Owner (see CONTEXT.md: Enclosure; ADR 0065).
+            "owner_choices": authq.list_owner_choices() if is_admin(request) else [],
             "schedule_drift_threshold_minutes": q.get_settings()["schedule_drift_threshold_minutes"],
             "recent_foods": q.list_recent_foods(enclosure_id),
             "prey_states": PREY_STATES, "prey_state_labels": PREY_STATE_LABELS,
@@ -579,6 +576,7 @@ def admin_create_care_event(
 ):
     # A quick-log button (Today/Yesterday/2 days ago) wins over the Advanced datetime picker if
     # both are somehow present — the three buttons are the common case this exists to simplify.
+    own.require_visible("animal", animal_id)
     if days_ago:
         occurred_at = (datetime.now() - timedelta(days=int(days_ago))).strftime("%Y-%m-%dT%H:%M")
     animal_id_int = int(animal_id) if animal_id else None
@@ -627,8 +625,17 @@ def admin_update_enclosure(
     show_deep_clean_on_dashboard: bool = Form(False),
     dashboard_thumbnail_source: str = Form("enclosure"),
     dashboard_thumbnail_animal_id: str = Form(""),
+    owner_user_id: str = Form(""),
 ):
+    own.require_visible("sensor", fallback_sensor_id)
+    own.require_visible("animal", dashboard_thumbnail_animal_id)
     try:
+        if owner_user_id and own.keeper_scope() is None:
+            # Only the Admin changes an Enclosure's Owner (see CONTEXT.md: Enclosure; ADR 0065).
+            previous = q.set_enclosure_owner(enclosure_id, int(owner_user_id))
+            if previous != int(owner_user_id):
+                authq.log_audit("owner_changed", actor_user_id=own.current_user_id(),
+                                detail=f"enclosure {enclosure_id}: owner {previous} -> {owner_user_id}")
         q.update_enclosure(
             enclosure_id, name, enclosure_type, bioactive, feeding_interval, watering_interval,
             spot_clean_interval, deep_clean_interval,
@@ -682,7 +689,8 @@ def admin_create_animal_global(
     page's own Add Animal used to be, just with its own Enclosure picker instead of being scoped to
     one Enclosure via the URL."""
     if not enclosure_id:
-        return RedirectResponse(url=f"/admin/app/?error={quote('Pick an Enclosure.')}", status_code=303)
+        return RedirectResponse(url=f"/admin/enclosures?error={quote('Pick an Enclosure.')}#add-animal", status_code=303)
+    own.require_visible("enclosure", enclosure_id)
     q.create_animal(int(enclosure_id), name, common, scientific, dob, species_profile, sex=sex)
     return RedirectResponse(url=f"/admin/enclosures/{enclosure_id}", status_code=303)
 
@@ -742,6 +750,7 @@ def admin_log_enclosure_note(enclosure_id: int, note: str = Form(""), occurred_a
 
 @router.post("/enclosures/{enclosure_id}/notes/{note_id}/delete")
 def admin_delete_enclosure_note(enclosure_id: int, note_id: int):
+    own.require_entry("enclosure_note", note_id, "enclosure_id", enclosure_id)
     q.delete_enclosure_note(note_id, enclosure_id)
     return RedirectResponse(url=f"/admin/enclosures/{enclosure_id}#notes", status_code=303)
 
@@ -812,10 +821,18 @@ def admin_update_animal(
     sex: str = Form("unknown"),
     species_profile: str = Form(""),
 ):
+    own.require_visible("enclosure", enclosure_id)
+    before = own.owners_of("animal", animal_id)
     try:
         q.update_animal(animal_id, enclosure_id, name, common, scientific, dob, sex, species_profile)
     except ValueError as exc:
         return RedirectResponse(url=f"/admin/animals/{animal_id}/edit?error={quote(str(exc))}", status_code=303)
+    after = own.owners_of("animal", animal_id)
+    if before and after and before[0] != after[0]:
+        # Moving an Animal to another keeper's Enclosure gives it a new Owner (ADR 0065); only the
+        # Admin can, since a Keeper only sees their own Enclosures.
+        authq.log_audit("owner_changed", actor_user_id=own.current_user_id(),
+                        detail=f"animal {animal_id}: owner {sorted(before[0])} -> {sorted(after[0])}")
     return RedirectResponse(url=f"/admin/enclosures/{enclosure_id}", status_code=303)
 
 
@@ -1045,6 +1062,7 @@ async def admin_discover_govee_sensors():
 
 @router.post("/sensors")
 def admin_create_sensor_global(
+    request: Request,
     label: str = Form(...),
     tracking_mode: str = Form("smart"),
     mac_address: str = Form(""),
@@ -1096,6 +1114,10 @@ def admin_create_sensor_global(
     admin_room.html's own Add Sensor form has, since a Room has no Enclosure Type. Only the active
     block's fields are ever enabled, so only one value per field name is ever actually submitted
     even though the same name appears in more than one block."""
+    if parent_type == "room":
+        require_admin(request)  # a Room's Sensors are the Admin's (ADR 0065)
+    else:
+        own.require_visible("enclosure", enclosure_id)
     try:
         if parent_type == "room":
             if not room_id:
@@ -1278,6 +1300,7 @@ def admin_update_sensor(
     volatility_magnesium: str = Form(""),
     volatility_phosphate: str = Form(""),
 ):
+    own.require_visible("enclosure", enclosure_id)
     target_ranges = _sensor_target_ranges(
         temp_min_f, temp_max_f, humidity_min, humidity_max, uvb_min, uvb_max, ph_min, ph_max, tds_min, tds_max,
         nitrate_min, nitrate_max, specific_gravity_min, specific_gravity_max,
@@ -1301,6 +1324,7 @@ def admin_update_sensor(
 
 @router.post("/plugs")
 def admin_create_plug(
+    request: Request,
     label: str = Form(...),
     purpose: str = Form(...),
     tracking_mode: str = Form("smart"),
@@ -1326,7 +1350,11 @@ def admin_create_plug(
     kasa_outlet: str = Form(""),
     kasa_host: str = Form(""),
 ):
+    if room_id:
+        require_admin(request)  # a Room's Plugs are the Admin's (ADR 0065)
+    own.require_visible("plug_group", plug_group_id)
     try:
+        own.require_same_owner(enclosure_ids)
         if plug_group_id:
             # Belongs-to and Tuya credential fields are ignored here in favor of the Group's own —
             # see CONTEXT.md: Plug Group; ADR 0017. add_plug_to_group() inherits both.
@@ -1344,17 +1372,28 @@ def admin_create_plug(
     return RedirectResponse(url="/admin/", status_code=303)
 
 
+def _require_admin_for_room_plug(request: Request, plug_id: int, new_room_id: str = "") -> None:
+    """A Room's Plugs belong to the Admin (see CONTEXT.md: Room; ADR 0065): only the Admin edits or
+    deletes one, or moves a Plug onto a Room."""
+    plug = q.get_plug(plug_id)
+    if new_room_id or (plug is not None and plug.get("room_id")):
+        require_admin(request)
+
+
 @router.post("/plugs/{plug_id}/delete")
-def admin_delete_plug(plug_id: int):
+def admin_delete_plug(request: Request, plug_id: int):
+    _require_admin_for_room_plug(request, plug_id)
     q.delete_plug(plug_id)
     return RedirectResponse(url="/admin/", status_code=303)
 
 
 @router.post("/plugs/{plug_id}/group")
-def admin_set_plug_group(plug_id: int, plug_group_id: str = Form("")):
+def admin_set_plug_group(request: Request, plug_id: int, plug_group_id: str = Form("")):
     """Attaches/detaches an existing standalone Plug to/from a Plug Group — see CONTEXT.md: Plug
     Group; ADR 0017. Separate from the main update form for the same reason
     dashboard-visibility is: a one-field, dropdown-driven action, not part of the full edit form."""
+    _require_admin_for_room_plug(request, plug_id)
+    own.require_visible("plug_group", plug_group_id)
     try:
         q.set_plug_group(plug_id, int(plug_group_id) if plug_group_id else None)
     except ValueError as exc:
@@ -1363,16 +1402,18 @@ def admin_set_plug_group(plug_id: int, plug_group_id: str = Form("")):
 
 
 @router.post("/plugs/{plug_id}/clear-timer-warning")
-def admin_clear_timer_warning(plug_id: int):
+def admin_clear_timer_warning(request: Request, plug_id: int):
     """Called from the Timer Warning's "Clear warning" button on the Plug's Edit page (see
     CONTEXT.md: Timer Warning). Sent as a formaction of that page's own form, so only this route's
     side effect runs — the rest of the form's fields are ignored here."""
+    _require_admin_for_room_plug(request, plug_id)
     q.clear_timer_warning(plug_id)
     return RedirectResponse(url=f"/admin/plugs/{plug_id}/edit", status_code=303)
 
 
 @router.post("/plugs/{plug_id}/dashboard-visibility")
 def admin_set_plug_dashboard_visibility(
+    request: Request,
     plug_id: int, show_on_dashboard: bool = Form(False),
     enclosure_id: str = Form(""), room_id: str = Form(""),
 ):
@@ -1380,6 +1421,7 @@ def admin_set_plug_dashboard_visibility(
     one Room or one-or-more Enclosures (see CONTEXT.md: Plug) — so this one route (unlike Sensor's
     forked /sensors/ vs /room-sensors/ pair) takes whichever hidden id the calling page's form set
     and redirects back there, falling back to the main Admin page same as every other Plug route."""
+    _require_admin_for_room_plug(request, plug_id)
     q.set_plug_dashboard_visibility(plug_id, show_on_dashboard)
     if enclosure_id:
         return RedirectResponse(url=f"/admin/enclosures/{enclosure_id}", status_code=303)
@@ -1390,6 +1432,7 @@ def admin_set_plug_dashboard_visibility(
 
 @router.post("/plugs/{plug_id}/command")
 def admin_send_plug_command(
+    request: Request,
     plug_id: int,
     is_on: bool = Form(...),
     note: str = Form(""),
@@ -1399,6 +1442,7 @@ def admin_send_plug_command(
     confirmation dialog by design (see ADR 0014's Considered Options) — the driving use case is
     reacting quickly to an Alert, which a confirm dialog would work directly against. return_to is
     a fixed choice rather than a URL, so this route can't be used to redirect anywhere else."""
+    _require_admin_for_room_plug(request, plug_id)
     back = f"/admin/plugs/{plug_id}/edit" if return_to == "plug" else "/admin/"
     try:
         q.send_plug_command(plug_id, is_on, note or None)
@@ -1432,6 +1476,7 @@ def _render_plug_edit(request: Request, plug_id: int, error: str | None = None,
 
 @router.get("/plugs/{plug_id}/edit")
 def admin_edit_plug(request: Request, plug_id: int):
+    _require_admin_for_room_plug(request, plug_id)
     response = _render_plug_edit(request, plug_id, error=request.query_params.get("error"))
     if response is None:
         return RedirectResponse(url="/admin", status_code=303)
@@ -1473,6 +1518,7 @@ def admin_probe_plug(
 
 @router.post("/plugs/{plug_id}/update")
 def admin_update_plug(
+    request: Request,
     plug_id: int,
     label: str = Form(...),
     purpose: str = Form(...),
@@ -1499,7 +1545,9 @@ def admin_update_plug(
     kasa_outlet: str = Form(""),
     kasa_host: str = Form(""),
 ):
+    _require_admin_for_room_plug(request, plug_id, room_id)
     try:
+        own.require_same_owner(enclosure_ids)
         q.update_plug(plug_id, label, purpose, tracking_mode, switch_dps_key,
                        tuya_device_id or None, tuya_local_key or None, tuya_ip_address,
                        target_on_time or None, target_off_time or None,
@@ -1516,6 +1564,7 @@ def admin_update_plug(
 
 @router.post("/plug-groups")
 def admin_create_plug_group(
+    request: Request,
     name: str = Form(...),
     room_id: str = Form(""),
     enclosure_ids: list[int] = Form(default=[]),
@@ -1545,6 +1594,8 @@ def admin_create_plug_group(
     CONTEXT.md: Plug Group, Plug Group Template; ADR 0017. Only template offered today; a device
     that doesn't match this shape still gets added one outlet at a time via the plain Add Plug
     form above."""
+    if room_id:
+        require_admin(request)  # a Room's Plug Groups are the Admin's (ADR 0065)
     smart_members = [
         {"label": relay1_label, "purpose": relay1_purpose, "switch_dps_key": relay1_dps},
         {"label": relay2_label, "purpose": relay2_purpose, "switch_dps_key": relay2_dps},
@@ -1557,27 +1608,34 @@ def admin_create_plug_group(
         {"label": ao3_label, "purpose": ao3_purpose},
     ]
     try:
+        own.require_same_owner(enclosure_ids)
         q.create_plug_group(
             name, int(room_id) if room_id else None, enclosure_ids,
             tuya_device_id or None, tuya_local_key or None, tuya_ip_address or None,
             smart_members, manual_members,
         )
     except ValueError as exc:
-        return RedirectResponse(url=f"/admin/app/?error={quote(str(exc))}", status_code=303)
+        return RedirectResponse(url=f"/admin/?error={quote(str(exc))}", status_code=303)
     return RedirectResponse(url="/admin/", status_code=303)
 
 
 @router.post("/plug-groups/{plug_group_id}/delete")
-def admin_delete_plug_group(plug_group_id: int):
+def admin_delete_plug_group(request: Request, plug_group_id: int):
     """Ungroups member Plugs rather than deleting them — see CONTEXT.md: Plug Group; ADR 0017."""
+    group = q.get_plug_group(plug_group_id)
+    if group and group["room_id"]:
+        require_admin(request)
     q.delete_plug_group(plug_group_id)
     return RedirectResponse(url="/admin/", status_code=303)
 
 
 @router.post("/plug-groups/{plug_group_id}/command")
-def admin_send_plug_group_command(plug_group_id: int, is_on: bool = Form(...)):
+def admin_send_plug_group_command(request: Request, plug_group_id: int, is_on: bool = Form(...)):
     """All On/All Off — see CONTEXT.md: All On / All Off; ADR 0017. Fans out to the Group's Smart
     members only; Always-On Outlets have no relay to command."""
+    group = q.get_plug_group(plug_group_id)
+    if group and group["room_id"]:
+        require_admin(request)  # a Room's Plug Groups are the Admin's (ADR 0065)
     try:
         q.send_plug_group_command(plug_group_id, is_on)
     except ValueError as exc:
@@ -1859,6 +1917,7 @@ def admin_reading_entries(
     """Add/Edit/Delete one Reading entry (see CONTEXT.md: View Data, Period Slot; ADR 0026, ADR
     0027) — only ever reachable for a Manual Sensor; add_reading_entry() itself rejects a Smart
     one."""
+    own.require_entry("sensor_reading", entry_id, "sensor_id", sensor_id)
     error = None
     try:
         metric = et.metric_by_key(metric_key)
@@ -1936,6 +1995,8 @@ def admin_care_event_entries(
     """Add/Edit/Delete one Care Event entry (see CONTEXT.md: View Data, Period Slot; ADR 0026, ADR
     0027) — period_slot "exact" means use the `time` field as-is; any other value (a Period Slot
     name) overrides whatever's in `time` with that slot's own fixed HH:MM."""
+    own.require_entry("care_event", entry_id, "enclosure_id", enclosure_id)
+    own.require_visible("animal", animal_id)
     error = None
     try:
         if action == "delete":
@@ -2007,6 +2068,7 @@ def admin_animal_metric_entries(
 ):
     """Add/Edit/Delete one Weight/Length/Count entry (see CONTEXT.md: Animal Log, View Data, Period
     Slot; ADR 0026, ADR 0027)."""
+    own.require_entry("animal_log", entry_id, "animal_id", animal_id)
     animal = q.get_animal(animal_id)
     error = None
     if animal is None:
@@ -2073,6 +2135,7 @@ def admin_animal_condition_entries(
 ):
     """Add/Edit/Delete one Condition entry (see CONTEXT.md: Animal Log, View Data, Period Slot; ADR
     0026, ADR 0027)."""
+    own.require_entry("animal_log", entry_id, "animal_id", animal_id)
     error = None
     try:
         if action == "delete":
@@ -2273,6 +2336,7 @@ def _entry_id(value: str) -> int | None:
 def admin_link_parent(animal_id: int, owner_entry_id: str = Form(""), role: str = Form(""),
                       parent_animal_id: str = Form("")):
     owner = _entry_id(owner_entry_id)
+    own.require_visible("animal", parent_animal_id if parent_animal_id.isdigit() else None)
     try:
         if not parent_animal_id.isdigit():
             raise ValueError("Pick an Animal to link.")
@@ -2285,6 +2349,7 @@ def admin_link_parent(animal_id: int, owner_entry_id: str = Form(""), role: str 
 @router.post("/animals/{animal_id}/lineage/copy")
 def admin_copy_lineage(animal_id: int, source_animal_id: str = Form(""), replace: str = Form("")):
     """Copy Lineage from another Animal (RHA-107): a deep copy, independent afterwards."""
+    own.require_visible("animal", source_animal_id if source_animal_id.isdigit() else None)
     try:
         if not source_animal_id.isdigit():
             raise ValueError("Pick an Animal to copy the Lineage from.")
