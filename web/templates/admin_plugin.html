@@ -74,6 +74,15 @@
         </section>
         {% endif %}
 
+        {% if plugin.warning %}
+        {# A serious limit the user must see before relying on this Plugin (ADR 0063). Placed above
+           How it works so it's read before anything else. #}
+        <section class="admin-card plugin-warning" id="warning" role="alert">
+            <h2>&#9888; {{ plugin.warning.title }}</h2>
+            <ul>{% for point in plugin.warning.points %}<li>{{ point }}</li>{% endfor %}</ul>
+        </section>
+        {% endif %}
+
         {% if plugin.how_it_works or plugin.can or plugin.cannot %}
         <section class="admin-card">
             <h2>How it works</h2>
@@ -131,6 +140,28 @@
         {% if plugin.kind == "device" and plugin.valid %}
         <section class="admin-card" id="devices">
             <h2>Devices</h2>
+            {% if plugin.device_import %}
+            {# Guided steps for getting a file of devices from another tool, then an upload box
+               (manifest device_import; ADR 0064 — tuya_lan's Key File). Steps marked after_upload
+               (cleanup) come after the box. #}
+            <h3>Add devices from a file</h3>
+            <ol class="plugin-import-steps">
+                {% for step in plugin.device_import.steps if not step.after_upload %}
+                <li>{% include "_plugin_import_step.html" %}</li>
+                {% endfor %}
+            </ol>
+            <form method="post" action="/admin/plugins/{{ plugin.name }}/import" enctype="multipart/form-data" class="admin-form plugin-import-form">
+                <input type="file" name="file" accept="{{ plugin.device_import.accept }}" required aria-label="File to import">
+                <button type="submit">{{ plugin.device_import.button_label }}</button>
+            </form>
+            {% set cleanup = plugin.device_import.steps | selectattr("after_upload") | list %}
+            {% if cleanup %}
+            <ol class="plugin-import-steps" start="{{ (plugin.device_import.steps | length) - (cleanup | length) + 1 }}">
+                {% for step in cleanup %}<li>{% include "_plugin_import_step.html" %}</li>{% endfor %}
+            </ol>
+            {% endif %}
+            {% if plugin.discovery %}<h3>Check your devices</h3>{% endif %}
+            {% endif %}
             {% if plugin.discovery %}
             <p class="empty">Scan to list every device this Plugin can reach right now, then give each a
                 name you'll recognise. Named devices show up as a pick-list on Add
@@ -180,7 +211,7 @@
                 </tbody>
             </table>
             {% else %}
-            <p class="empty">None yet.{% if plugin.discovery %} Scan above, then name what it finds.{% endif %}</p>
+            <p class="empty">None yet.{% if plugin.device_import %} Import a file above.{% elif plugin.discovery %} Scan above, then name what it finds.{% endif %}</p>
             {% endif %}
         </section>
         {% endif %}

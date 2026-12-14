@@ -117,7 +117,7 @@
                     <tr>
                         <td class="admin-table-primary">{{ plugin.display_name }}<br><span class="empty"><code>{{ plugin.name }}</code></span></td>
                         <td>{{ plugin.kind|capitalize }}</td>
-                        <td>{{ plugin.description }}</td>
+                        <td>{{ plugin.description }}{% if plugin.warning %}<br><a class="plugin-warning-flag" href="/admin/plugins/{{ plugin.name }}#warning">&#9888; {{ plugin.warning.title }}</a>{% endif %}</td>
                         <td>
                             {% if not plugin.valid %}<span class="plugin-status plugin-status-invalid">Invalid</span>
                             {% elif plugin.active %}<span class="plugin-status plugin-status-active">Active</span>
@@ -401,9 +401,9 @@
                         <div id="admin-add-plug-tuya-creds">
                             <label>Tuya device_id <input type="text" name="tuya_device_id" required></label>
                             <label>Tuya local_key <input type="text" name="tuya_local_key" required></label>
-                            <div class="discover-device">
-                                <button type="button" onclick="onDiscoverTuyaClick(this)">Discover Devices</button>
-                                <div class="discover-results" style="display:none"></div>
+                            <div class="discover-device" data-plugin="tuya_lan">
+                                <p class="empty">Pick a plug from your imported Key File below, or type its details.
+                                    No Key File yet? <a href="/admin/plugins/tuya_lan#devices">Import one on the Tuya plugin page</a>.</p>
                             </div>
                             <label>LAN IP (optional) <input type="text" name="tuya_ip_address" placeholder="leave blank for auto-discovery"></label>
                         </div>
@@ -481,9 +481,9 @@
 
                     <label>Tuya device_id <input type="text" name="tuya_device_id" required></label>
                     <label>Tuya local_key <input type="text" name="tuya_local_key" required></label>
-                    <div class="discover-device">
-                        <button type="button" onclick="onDiscoverTuyaClick(this)">Discover Devices</button>
-                        <div class="discover-results" style="display:none"></div>
+                    <div class="discover-device" data-plugin="tuya_lan">
+                        <p class="empty">Pick a plug from your imported Key File below, or type its details.
+                            No Key File yet? <a href="/admin/plugins/tuya_lan#devices">Import one on the Tuya plugin page</a>.</p>
                     </div>
                     <label>LAN IP (optional) <input type="text" name="tuya_ip_address" placeholder="leave blank for auto-discovery"></label>
 

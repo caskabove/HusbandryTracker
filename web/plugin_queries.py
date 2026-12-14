@@ -74,16 +74,27 @@ def _registered_rows(conn, plugin: str) -> dict[str, dict]:
     Plugin — the source of truth for a registered device's name."""
     found = {}
     for row in conn.execute(
-        "SELECT id, label, external_id, room_id FROM sensor WHERE plugin = ? AND external_id IS NOT NULL", (plugin,)
+        "SELECT id, label, external_id, room_id, plugin_config FROM sensor WHERE plugin = ? AND external_id IS NOT NULL", (plugin,)
     ):
         edit = f"/admin/room-sensors/{row['id']}/edit" if row["room_id"] is not None else f"/admin/sensors/{row['id']}/edit"
-        found[row["external_id"]] = {"type": "sensor", "id": row["id"], "label": row["label"], "edit_url": edit}
+        found[row["external_id"]] = {"type": "sensor", "id": row["id"], "label": row["label"], "edit_url": edit,
+                                     "plugin_config": row["plugin_config"]}
     for row in conn.execute(
-        "SELECT id, label, external_id FROM plug WHERE plugin = ? AND external_id IS NOT NULL", (plugin,)
+        "SELECT id, label, external_id, plugin_config FROM plug WHERE plugin = ? AND external_id IS NOT NULL", (plugin,)
     ):
         found[row["external_id"]] = {"type": "plug", "id": row["id"], "label": row["label"],
-                                     "edit_url": f"/admin/plugs/{row['id']}/edit"}
+                                     "edit_url": f"/admin/plugs/{row['id']}/edit", "plugin_config": row["plugin_config"]}
     return found
+
+
+def _decode_config(raw: str | None) -> dict | None:
+    if not raw:
+        return None
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) else None
 
 
 def list_known_devices(plugin: str) -> list[dict]:
@@ -111,7 +122,7 @@ def list_known_devices(plugin: str) -> list[dict]:
     for external_id, reg in registered.items():
         devices.setdefault(external_id, {
             "external_id": external_id, "name": reg["label"], "summary": None, "last_seen_at": None,
-            "plugin_config": None, "registered": reg,
+            "plugin_config": _decode_config(reg["plugin_config"]), "registered": reg,
         })
     return sorted(devices.values(), key=lambda d: d["name"].lower())
 
@@ -154,3 +165,60 @@ def forget_known_device(plugin: str, external_id: str) -> None:
 def unregistered_known_devices(plugin: str) -> list[dict]:
     """Named devices not yet registered as a Sensor/Plug — what an Add form offers to pick from."""
     return [d for d in list_known_devices(plugin) if d["registered"] is None]
+
+
+def _merge_config(old: dict | None, new: dict) -> dict:
+    """New values win, but a value the import doesn't carry (None) keeps what's saved: a Key File
+    never knows a plug's pinned IP, so importing one must not erase it."""
+    merged = dict(old or {})
+    merged.update({k: v for k, v in new.items() if v is not None})
+    return merged
+
+
+def import_known_devices(plugin: str, devices: list[dict], device_of) -> dict:
+    """Saves a Plugin's imported devices (see CONTEXT.md: Key File; ADR 0064) as Known Devices.
+
+    - A device new to this Plugin is added under its suggested name.
+    - An existing Known Device keeps its name; only its plugin_config/summary are updated.
+    - Every registered Sensor/Plug on the same physical device (device_of(external_id) — e.g. all
+      outlets of a power strip) gets the new plugin_config merged in, so a re-paired plug's new key
+      reaches it with no editing.
+    - Nothing is ever deleted.
+    Returns {"added": [names], "updated": [names of registered rows whose config changed]}."""
+    added, updated = [], []
+    with get_connection() as conn:
+        registered = _registered_rows(conn, plugin)
+        by_device: dict[str, list[tuple[str, dict]]] = {}
+        for external_id, reg in registered.items():
+            by_device.setdefault(device_of(external_id), []).append((external_id, reg))
+        existing = {
+            row["external_id"]: row for row in conn.execute(
+                "SELECT external_id, name, plugin_config FROM known_device WHERE plugin = ?", (plugin,))
+        }
+        for device in devices:
+            external_id = device["external_id"]
+            config = device.get("plugin_config") or {}
+            summary = device.get("summary") or None
+            if external_id in existing:
+                merged = _merge_config(_decode_config(existing[external_id]["plugin_config"]), config)
+                conn.execute(
+                    "UPDATE known_device SET plugin_config = ?, summary = COALESCE(?, summary) "
+                    "WHERE plugin = ? AND external_id = ?",
+                    (json.dumps(merged), summary, plugin, external_id),
+                )
+            else:
+                reg = registered.get(external_id)
+                name = reg["label"] if reg else (device.get("suggested_name") or external_id)
+                conn.execute(
+                    "INSERT INTO known_device (plugin, external_id, name, plugin_config, summary) VALUES (?, ?, ?, ?, ?)",
+                    (plugin, external_id, name, json.dumps(config) if config else None, summary),
+                )
+                if not reg:
+                    added.append(name)
+            for reg_id, reg in by_device.get(device_of(external_id), []):
+                old = _decode_config(reg["plugin_config"])
+                merged = _merge_config(old, config)
+                if merged != (old or {}):
+                    conn.execute(f"UPDATE {reg['type']} SET plugin_config = ? WHERE id = ?", (json.dumps(merged), reg["id"]))
+                    updated.append(reg["label"])
+    return {"added": added, "updated": updated}

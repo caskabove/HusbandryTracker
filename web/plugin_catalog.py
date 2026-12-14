@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import importlib
 import importlib.util
+import inspect
 import sys
 import json
 from dataclasses import dataclass, field
@@ -49,6 +50,8 @@ class PluginInfo:
     discovery: dict | None = None
     settings: list[dict] = field(default_factory=list)
     setup_help: list[str] = field(default_factory=list)
+    warning: dict | None = None  # {"title", "points"}: see ADR 0063
+    device_import: dict | None = None  # {"button_label", "accept", "steps", "after_import"?}: ADR 0064
     errors: list[str] = field(default_factory=list)
 
     @property
@@ -111,6 +114,8 @@ def validate_plugin_dir(plugin_dir: Path) -> tuple[dict, list[str]]:
     has_discover = _has_file(plugin_dir, "discover.py")
     if manifest.get("discovery") and not has_discover:
         errors.append("manifest.json declares discovery but discover.py is missing")
+    if manifest.get("device_import") and not has_discover:
+        errors.append("manifest.json declares device_import but discover.py is missing")
     if has_discover and not manifest.get("discovery"):
         errors.append("discover.py exists but manifest.json has no discovery section")
     setting_keys = {s.get("key") for s in manifest.get("settings", []) if isinstance(s, dict)}
@@ -137,6 +142,8 @@ def _plugin_info(plugin_dir: Path, active: set[str]) -> PluginInfo:
         discovery=manifest.get("discovery"),
         settings=list(manifest.get("settings", [])),
         setup_help=list(manifest.get("setup_help", [])),
+        warning=manifest.get("warning"),
+        device_import=manifest.get("device_import"),
         errors=errors,
     )
 
@@ -197,10 +204,32 @@ def _discover_module(name: str):
     return importlib.import_module(f"plugins.{name}.discover")
 
 
-async def run_discovery(name: str, settings: dict[str, str]) -> list[dict]:
-    """Runs a Plugin's discover.discover(settings). Any exception it raises carries a message meant
-    to be shown to the user as-is (see docs/plugin-standard.md)."""
-    return await _discover_module(name).discover(settings)
+async def run_discovery(name: str, settings: dict[str, str], known_devices: list[dict] | None = None) -> list[dict]:
+    """Runs a Plugin's discover.discover(settings), passing known_devices too if it accepts a
+    second argument (tuya_lan checks its imported keys against the network; ADR 0064). Any
+    exception it raises carries a message meant to be shown to the user as-is (see
+    docs/plugin-standard.md)."""
+    hook = _discover_module(name).discover
+    if len(inspect.signature(hook).parameters) >= 2:
+        return await hook(settings, known_devices or [])
+    return await hook(settings)
+
+
+def run_import(name: str, content: bytes) -> dict:
+    """Runs a Plugin's discover.parse_import(content) for its manifest's device_import (ADR 0064):
+    {"devices": [{external_id, suggested_name, summary, plugin_config}], "skipped": [{name,
+    reason}]}. A ValueError it raises is worded for the user."""
+    plugin = _require(name)
+    if not plugin.valid or not plugin.device_import:
+        raise ValueError(f"{plugin.display_name} doesn't import devices from a file.")
+    return importlib.import_module(f"plugins.{name}.discover").parse_import(content)
+
+
+def device_of(name: str):
+    """The Plugin's discover.device_of(external_id) -> physical device key, or identity if it
+    doesn't provide one (each External ID is its own device)."""
+    module = importlib.import_module(f"plugins.{name}.discover")
+    return getattr(module, "device_of", lambda external_id: external_id)
 
 
 def registration_fields(name: str, external_id: str, plugin_config: dict | None) -> dict[str, str]:

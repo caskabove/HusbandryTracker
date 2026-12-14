@@ -37,7 +37,10 @@ web/auth.py as a defense-in-depth helper for anything added later that doesn't f
 
 **Scope, this version**:
 - Admin-only (enforced centrally, by path, in AuthMiddleware): `/admin`, `/admin/app/*`,
-  `/setup/*`, `/add-pet/*`, `/backfill/*`.
+  `/admin/plugins/*`, `/setup/*`, `/add-pet/*`, `/backfill/*`. (`/admin/plugins/*` was added with
+  RHA-81: Plugin Settings pages, ADR 0061, had been left reachable by any logged-in user, including
+  their settings, Scan, and the known-devices list that returns device keys. A non-admin on an
+  open Edit Plug page therefore gets no Named devices pick-list or plugin Scan.)
 - Open to any logged-in user, **not yet filtered by ownership**: the dashboard, an Enclosure's own
   Admin page (`/admin/enclosures/*` — Animals, Plants, Care, that Enclosure's own Sensor/Plug
   cards), View Data, Graphs, Help. A User can currently see and edit every Enclosure, not just

@@ -349,7 +349,7 @@ def test_probe_explains_it_is_tuya_only(temp_db, active_plugins_path):
 
 
 def test_scan_route_returns_form_fields_for_each_device(temp_db, active_plugins_path, monkeypatch):
-    async def fake_discovery(name, settings):
+    async def fake_discovery(name, settings, known_devices=None):
         return [{"external_id": f"{STRIP_MAC}#1", "suggested_name": "Outlet 1", "plugin_config": {"host": "192.168.1.41"}}]
     monkeypatch.setattr(plugin_catalog, "run_discovery", fake_discovery)
 
@@ -364,9 +364,7 @@ def test_ingest_exports_only_runtime_settings_of_active_plugins(temp_db, json_di
     import active_plugins
     from ingest import ingest
     kasa_fields = plugin_catalog.get_plugin("kasa_lan").settings
-    tuya_fields = plugin_catalog.get_plugin("tuya_lan").settings
     pq.save_plugin_settings("kasa_lan", kasa_fields, {"username": "me@example.com", "password": "pw"}, [])
-    pq.save_plugin_settings("tuya_lan", tuya_fields, {"access_id": "id", "access_secret": "s3cret", "api_region": "us"}, [])
     settings_dir = json_dirs["registry"] / "settings"
 
     active_plugins.write_active_plugins(["kasa_lan", "tuya_lan"])

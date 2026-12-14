@@ -92,7 +92,7 @@ document.querySelectorAll('select[name="plug_plugin"]').forEach(function (select
 
 // A Plug/Sensor form's Discover Devices button for any Plugin with a discover.py (ADR 0062) —
 // runs the same scan as that Plugin's Settings page and fills the form from the picked device's
-// registration fields. Vendor-specific handlers (onDiscoverGoveeClick, onDiscoverTuyaClick) predate it.
+// registration fields. The Govee-specific handler (onDiscoverGoveeClick) predates it.
 async function onDiscoverPluginClick(button, pluginName) {
     const form = button.closest("form");
     const results = button.parentElement.querySelector(".discover-results");
@@ -108,6 +108,10 @@ async function onDiscoverPluginClick(button, pluginName) {
     button.disabled = true;
     try {
         const response = await fetch(`/admin/plugins/${pluginName}/discover`, {method: "POST"});
+        if (response.status === 403) {  // Plugin endpoints are Admin-only (web/auth.py; ADR 0058)
+            message("Only an admin can scan for devices. Ask an admin, or type the details in.");
+            return;
+        }
         const data = await response.json();
         if (!response.ok || data.error) {
             message(data.error || "Discovery failed. Try again.");
@@ -636,48 +640,6 @@ function applyFeedingDefaultsForWho(who) {
     });
 })();
 
-async function onDiscoverTuyaClick(button) {
-    const form = button.closest("form");
-    const deviceIdField = form.querySelector('[name="tuya_device_id"]');
-    const localKeyField = form.querySelector('[name="tuya_local_key"]');
-    const switchKeyField = form.querySelector('[name="switch_dps_key"]');
-    const results = button.parentElement.querySelector(".discover-results");
-    results.style.display = "";
-    results.innerHTML = '<p class="empty">Asking Tuya’s cloud for your linked devices…</p>';
-    button.disabled = true;
-    try {
-        const response = await fetch("/admin/plugs/discover-tuya", {method: "POST"});
-        const data = await response.json();
-        if (!response.ok || data.error) {
-            results.innerHTML = `<p class="empty">${data.error || "Discovery failed — try again."}</p>`;
-            return;
-        }
-        if (!data.devices.length) {
-            results.innerHTML = '<p class="empty">No devices found on that Tuya account.</p>';
-            return;
-        }
-        results.innerHTML = "";
-        data.devices.forEach(function (device) {
-            const pick = document.createElement("button");
-            pick.type = "button";
-            pick.textContent = `${device.name} (${device.category || "device"})`;
-            pick.onclick = function () {
-                deviceIdField.value = device.id;
-                localKeyField.value = device.local_key;
-                if (switchKeyField && device.switch_key_guess) {
-                    switchKeyField.value = device.switch_key_guess;
-                }
-                results.style.display = "none";
-            };
-            results.appendChild(pick);
-        });
-    } catch (err) {
-        results.innerHTML = '<p class="empty">Discovery failed — try again.</p>';
-    } finally {
-        button.disabled = false;
-    }
-}
-
 // Species Profile (see CONTEXT.md: Species Profile, Knowledge Base; ADR 0054) — an optional,
 // never-persisted picker on the Add-Enclosure and Add-Sensor forms (Setup Wizard, Add New Pet
 // Wizard, and ordinary Admin alike) that only pre-fills other fields with suggested starting
@@ -1141,13 +1103,14 @@ function _pluginScanRow(plugin, device) {
 }
 
 // Add Sensor/Add Plug forms' "Named devices" picker (see CONTEXT.md: Known Device; ADR 0061) —
-// added beside every existing Discover Devices button at page load rather than written into each
-// of the many Add-form templates. Which Plugin a form belongs to comes from which Discover
-// handler its button already calls. Picking a device fills that form's own fields (from the
+// added to every .discover-device box at page load rather than written into each of the many
+// Add-form templates. Which Plugin a box belongs to comes from its own data-plugin (tuya_lan's box
+// has no Discover button since ADR 0064), its button's data-plugin, or which Discover handler its
+// button calls. Picking a device fills that form's own fields (from the
 // Plugin's registration_fields, served by /admin/plugins/<name>/known-devices) and the Label, if
 // it's still empty. Shown only when that Plugin has named, unregistered devices.
 (function initKnownDevicePickers() {
-    const handlers = {onDiscoverGoveeClick: "govee_ble", onDiscoverTuyaClick: "tuya_lan"};
+    const handlers = {onDiscoverGoveeClick: "govee_ble"};
     const containers = Array.from(document.querySelectorAll(".discover-device"));
     if (!containers.length) return;
     const cache = {};
@@ -1162,10 +1125,9 @@ function _pluginScanRow(plugin, device) {
     };
     containers.forEach(function (container) {
         const button = container.querySelector("button[onclick]");
-        if (!button) return;
         // A generic Discover button (onDiscoverPluginClick) names its Plugin in data-plugin.
-        const handler = Object.keys(handlers).find(function (h) { return button.getAttribute("onclick").includes(h); });
-        const pluginName = button.dataset.plugin || (handler && handlers[handler]);
+        const handler = button && Object.keys(handlers).find(function (h) { return button.getAttribute("onclick").includes(h); });
+        const pluginName = container.dataset.plugin || (button && button.dataset.plugin) || (handler && handlers[handler]);
         if (!pluginName) return;
         load(pluginName).then(function (devices) {
             if (!devices.length) return;
@@ -1199,3 +1161,21 @@ function _pluginScanRow(plugin, device) {
         });
     });
 })();
+
+// A Plugin's device_import steps (web/templates/_plugin_import_step.html; ADR 0064): copies the
+// step's command so a keeper never has to type it into a Command Prompt by hand.
+async function copyCommand(button) {
+    const code = button.parentElement.querySelector("code");
+    try {
+        await navigator.clipboard.writeText(code.textContent);
+        button.textContent = "Copied";
+    } catch (err) {
+        const range = document.createRange();
+        range.selectNodeContents(code);
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        button.textContent = "Press Ctrl+C";
+    }
+    setTimeout(function () { button.textContent = "Copy"; }, 2000);
+}

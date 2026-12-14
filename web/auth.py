@@ -40,11 +40,13 @@ _SETUP_ADMIN_PATH = "/setup-admin"
 
 # Whole-page subtrees that are Admin-only unconditionally in Phase 1 — see module docstring and
 # docs/adr/0058. The bare "/admin"/"/admin/" is the global Sensors/Plugs device list + registration
-# page; "/admin/app" is App Admin (settings, plugins, Tuya credentials, Users); the three wizards
-# are all Room/Enclosure/device setup. Everything else under /admin/ (Enclosure detail pages,
+# page; "/admin/app" is App Admin (settings, the Plugins card, Users); "/admin/plugins" is each
+# Plugin's Settings page and its JSON endpoints, which handle device keys and Plugin secrets
+# (activate/deactivate, settings, scan, Key File import, the known-devices list the Add/Edit Plug
+# pick-list reads); the three wizards are all Room/Enclosure/device setup. Everything else under /admin/ (Enclosure detail pages,
 # Animal/Plant/Care editing) stays open to any logged-in user this phase.
 ADMIN_ONLY_EXACT = {"/admin", "/admin/"}
-ADMIN_ONLY_PREFIXES = ("/admin/app", "/setup", "/add-pet", "/backfill")
+ADMIN_ONLY_PREFIXES = ("/admin/app", "/admin/plugins", "/setup", "/add-pet", "/backfill")
 
 
 def _is_admin_only_path(path: str) -> bool:

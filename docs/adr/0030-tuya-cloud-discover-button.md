@@ -1,6 +1,7 @@
 # Tuya Discover: a Cloud-API-backed button, not the `tinytuya wizard` Command Prompt detour
 
-**Status**: accepted — Phase 2 of GitHub issue
+**Status**: superseded by ADR 0064 (Tuya keys now come from an imported Key File; the cloud Discover
+button and developer account are gone). Originally accepted — Phase 2 of GitHub issue
 [caskabove/HusbandryTracker#3](https://github.com/caskabove/HusbandryTracker/issues/3)
 
 Phase 1 (ADR 0029) gave Govee a "Discover Devices" button because a Govee sensor's MAC address is

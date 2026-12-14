@@ -52,7 +52,9 @@ def test_shipped_plugin_hooks_have_the_standard_signatures(name):
     if plugin.discovery:
         discover = importlib.import_module(f"plugins.{name}.discover")
         assert inspect.iscoroutinefunction(discover.discover)
-        assert list(inspect.signature(discover.discover).parameters) == ["settings"]
+        # discover(settings), or discover(settings, known_devices) for a Plugin that checks devices it
+        # already holds keys for (tuya_lan; ADR 0064).
+        assert list(inspect.signature(discover.discover).parameters) in (["settings"], ["settings", "known_devices"])
 
 
 # --- Validation of a non-conforming Plugin -------------------------------------------------------
@@ -96,6 +98,11 @@ def test_discovery_without_discover_py_is_invalid(fake_plugins_dir, active_plugi
     assert any("discover.py is missing" in e for e in plugin_catalog.get_plugin("govee_ble").errors)
 
 
+def test_warning_needs_title_and_points(fake_plugins_dir, active_plugins_path):
+    _rewrite_manifest(fake_plugins_dir / "govee_ble", warning={"title": "Careful"})
+    assert any("warning" in e for e in plugin_catalog.get_plugin("govee_ble").errors)
+
+
 def test_device_plugin_needs_device_types(fake_plugins_dir, active_plugins_path):
     _rewrite_manifest(fake_plugins_dir / "govee_ble", device_types=[])
     assert not plugin_catalog.get_plugin("govee_ble").valid
@@ -130,34 +137,39 @@ def test_get_plugin_rejects_path_tricks(active_plugins_path):
 
 # --- Plugin Settings -----------------------------------------------------------------------------
 
-def _tuya_fields():
-    return plugin_catalog.get_plugin("tuya_lan").settings
+# Generic fields, not any one Plugin's: tuya_lan had the only select setting until ADR 0064 removed
+# its cloud credentials, and these rules belong to plugin_queries, not to a manifest.
+_FIELDS = [
+    {"key": "account", "label": "Account", "type": "text"},
+    {"key": "token", "label": "Token", "type": "secret"},
+    {"key": "region", "label": "Region", "type": "select", "default": "us",
+     "options": [{"value": "us", "label": "Americas"}, {"value": "eu", "label": "Europe"}]},
+]
 
 
 def test_settings_save_and_secret_is_never_shown(temp_db, active_plugins_path):
-    pq.save_plugin_settings("tuya_lan", _tuya_fields(), {"access_id": "abc", "access_secret": "s3cret", "api_region": "eu"})
-    assert pq.get_plugin_settings("tuya_lan") == {"access_id": "abc", "access_secret": "s3cret", "api_region": "eu"}
-    view = pq.public_plugin_settings("tuya_lan", _tuya_fields())
-    assert view["access_secret"] == {"value": "", "is_set": True}
-    assert view["access_id"]["value"] == "abc"
+    pq.save_plugin_settings("demo", _FIELDS, {"account": "abc", "token": "s3cret", "region": "eu"})
+    assert pq.get_plugin_settings("demo") == {"account": "abc", "token": "s3cret", "region": "eu"}
+    view = pq.public_plugin_settings("demo", _FIELDS)
+    assert view["token"] == {"value": "", "is_set": True}
+    assert view["account"]["value"] == "abc"
 
 
 def test_blank_secret_keeps_it_and_clear_removes_it(temp_db, active_plugins_path):
-    fields = _tuya_fields()
-    pq.save_plugin_settings("tuya_lan", fields, {"access_id": "abc", "access_secret": "s3cret", "api_region": "us"})
-    pq.save_plugin_settings("tuya_lan", fields, {"access_id": "abc", "access_secret": "", "api_region": "us"})
-    assert pq.get_plugin_settings("tuya_lan")["access_secret"] == "s3cret"
-    pq.save_plugin_settings("tuya_lan", fields, {"access_id": "abc", "api_region": "us"}, clear_secrets={"access_secret"})
-    assert "access_secret" not in pq.get_plugin_settings("tuya_lan")
+    pq.save_plugin_settings("demo", _FIELDS, {"account": "abc", "token": "s3cret", "region": "us"})
+    pq.save_plugin_settings("demo", _FIELDS, {"account": "abc", "token": "", "region": "us"})
+    assert pq.get_plugin_settings("demo")["token"] == "s3cret"
+    pq.save_plugin_settings("demo", _FIELDS, {"account": "abc", "region": "us"}, clear_secrets={"token"})
+    assert "token" not in pq.get_plugin_settings("demo")
 
 
 def test_select_setting_must_be_a_declared_option(temp_db, active_plugins_path):
-    with pytest.raises(ValueError, match="API Region"):
-        pq.save_plugin_settings("tuya_lan", _tuya_fields(), {"api_region": "mars"})
+    with pytest.raises(ValueError, match="Region"):
+        pq.save_plugin_settings("demo", _FIELDS, {"region": "mars"})
 
 
 def test_select_default_is_shown_before_anything_is_saved(temp_db, active_plugins_path):
-    assert pq.public_plugin_settings("tuya_lan", _tuya_fields())["api_region"]["value"] == "us"
+    assert pq.public_plugin_settings("demo", _FIELDS)["region"]["value"] == "us"
 
 
 def test_migration_moves_tuya_credentials():
@@ -245,9 +257,10 @@ def test_every_shipped_plugin_has_a_settings_page(temp_db, active_plugins_path, 
     assert ">Activate</button>" in html
 
 
-def test_tuya_settings_page_never_renders_the_secret(temp_db, active_plugins_path):
-    pq.save_plugin_settings("tuya_lan", _tuya_fields(), {"access_id": "abc", "access_secret": "TOPSECRET", "api_region": "us"})
-    html = admin_routes.admin_plugin_settings(_request("/admin/plugins/tuya_lan"), "tuya_lan").body.decode("utf-8")
+def test_settings_page_never_renders_a_secret(temp_db, active_plugins_path):
+    fields = plugin_catalog.get_plugin("kasa_lan").settings
+    pq.save_plugin_settings("kasa_lan", fields, {"username": "me@example.com", "password": "TOPSECRET"})
+    html = admin_routes.admin_plugin_settings(_request("/admin/plugins/kasa_lan"), "kasa_lan").body.decode("utf-8")
     assert "TOPSECRET" not in html
     assert "saved — leave blank to keep it" in html
 
@@ -265,13 +278,30 @@ def test_admin_plugins_card_links_to_settings_instead_of_buttons(temp_db, active
     card = card[:card.index("</section>")]
     assert 'href="/admin/plugins/tuya_lan">Settings</a>' in card
     assert "Activate</button>" not in card and "Deactivate</button>" not in card
-    assert "Tuya Cloud Credentials" not in html
+    assert "Tuya Cloud Credentials" not in html and "Access Secret" not in html
+
+
+def test_warning_shows_at_top_of_its_page_and_on_plugins_card(fake_plugins_dir, temp_db, active_plugins_path):
+    """ADR 0063: a manifest warning is the first thing on the Plugin's page, and flagged on
+    Admin's Plugins card."""
+    _rewrite_manifest(fake_plugins_dir / "govee_ble", warning={"title": "Read this first", "points": ["You may get stranded."]})
+    html = admin_routes.admin_plugin_settings(_request("/admin/plugins/govee_ble"), "govee_ble").body.decode("utf-8")
+    assert 'class="admin-card plugin-warning"' in html
+    assert html.index("plugin-warning") < html.index("<h2>How it works</h2>")
+    assert "You may get stranded." in html
+    card = admin_routes.admin_app(_request("/admin/app")).body.decode("utf-8")
+    assert 'href="/admin/plugins/govee_ble#warning"' in card
+
+
+def test_no_shipped_plugin_carries_a_warning_today(temp_db, active_plugins_path):
+    """tuya_lan's trial warning went away with the developer account (ADR 0064)."""
+    assert all(plugin_catalog.get_plugin(name).warning is None for name in SHIPPED)
 
 
 def test_scan_marks_named_devices(temp_db, active_plugins_path, monkeypatch):
     pq.save_known_device("govee_ble", MAC, "Hide sensor")
 
-    async def fake_discover(name, settings):
+    async def fake_discover(name, settings, known_devices=None):
         return [{"external_id": MAC, "suggested_name": "GVH5074", "summary": "75°F", "plugin_config": None},
                 {"external_id": "AA:BB:CC:DD:EE:02", "suggested_name": "GVH5074", "summary": "70°F", "plugin_config": None}]
     monkeypatch.setattr(plugin_catalog, "run_discovery", fake_discover)
@@ -280,10 +310,14 @@ def test_scan_marks_named_devices(temp_db, active_plugins_path, monkeypatch):
     assert [d["name"] for d in data["devices"]] == ["Hide sensor", ""]
 
 
-def test_scan_without_required_settings_explains_what_to_fill_in(temp_db, active_plugins_path):
-    response = asyncio.run(admin_routes.admin_plugin_discover("tuya_lan"))
+def test_scan_without_required_settings_explains_what_to_fill_in(fake_plugins_dir, temp_db, active_plugins_path):
+    manifest = json.loads((fake_plugins_dir / "govee_ble" / "manifest.json").read_text(encoding="utf-8"))
+    _rewrite_manifest(fake_plugins_dir / "govee_ble",
+                      settings=[{"key": "api_key", "label": "API key", "type": "secret"}],
+                      discovery={**manifest["discovery"], "requires_settings": ["api_key"]})
+    response = asyncio.run(admin_routes.admin_plugin_discover("govee_ble"))
     assert response.status_code == 400
-    assert "Access ID" in json.loads(response.body)["error"]
+    assert "API key" in json.loads(response.body)["error"]
 
 
 def test_skill_has_no_scan(temp_db, active_plugins_path):

@@ -24,6 +24,7 @@ from schemas import enclosure_types as et
 from schemas import species_profile_kb as skb
 from web import admin_queries as q
 from web import auth_queries as authq
+from web.auth import require_admin
 from web import gene_catalog_queries as gcq
 from web import genetics_queries as genq
 from web import lineage_queries as linq
@@ -34,7 +35,6 @@ from web import species_kb_queries as skq
 from web import view_data_queries as vd
 from web.govee_refresh import discover_govee, refresh_sensors
 from web.plug_probe import probe_plug
-from web.tuya_discover import discover_tuya
 from web.queries import (
     ANIMAL_CONDITION_LABELS, ANIMAL_CONDITIONS, CARE_EVENT_KINDS, FEEDING_RESULT_LABELS, FEEDING_RESULTS,
     PERIOD_SLOT_HHMM, PREY_STATE_LABELS, PREY_STATES, SHED_COMPLETENESS, SHED_COMPLETENESS_LABELS,
@@ -356,7 +356,7 @@ async def admin_plugin_discover(name: str):
         labels = [f["label"] for f in plugin.settings if f["key"] in missing]
         return JSONResponse({"error": f"Fill in {', '.join(labels)} under Settings below first."}, status_code=400)
     try:
-        found = await plugin_catalog.run_discovery(name, settings)
+        found = await plugin_catalog.run_discovery(name, settings, pq.list_known_devices(name))
     except Exception as exc:  # a Plugin's own message is meant to be shown as-is (docs/plugin-standard.md)
         return JSONResponse({"error": f"Scan failed: {exc}"}, status_code=502)
     known = {d["external_id"]: d for d in pq.list_known_devices(name)}
@@ -375,6 +375,40 @@ async def admin_plugin_discover(name: str):
             "fields": plugin_catalog.registration_fields(name, device["external_id"], device.get("plugin_config")),
         })
     return JSONResponse({"devices": devices})
+
+
+@router.post("/plugins/{name}/import")
+async def admin_import_known_devices(request: Request, name: str, file: UploadFile = File(...)):
+    """Backs the Settings page's import box (manifest device_import; ADR 0064), e.g. tuya_lan's Key
+    File. The upload is parsed in memory by the Plugin and never stored; only the devices it
+    yields are saved, as Known Devices. Admin-only: the file carries device keys."""
+    require_admin(request)
+    plugin = _plugin_or_404(name)
+    content = await file.read(1_000_001)
+    try:
+        result = plugin_catalog.run_import(name, content)
+    except ValueError as exc:
+        return RedirectResponse(url=_plugin_page_url(name, error=str(exc), anchor="#devices"), status_code=303)
+    saved = pq.import_known_devices(name, result["devices"], plugin_catalog.device_of(name))
+    return RedirectResponse(url=_plugin_page_url(name, notice=_import_notice(plugin, result, saved), anchor="#devices"),
+                            status_code=303)
+
+
+def _import_notice(plugin, result: dict, saved: dict) -> str:
+    strips = sum(1 for d in result["devices"] if d.get("is_strip"))
+    plugs = len(result["devices"]) - strips
+    parts = [f"Imported {plugs} plug{'s' if plugs != 1 else ''}"
+             + (f" and {strips} power strip{'s' if strips != 1 else ''}" if strips else "")
+             + (f" ({len(saved['added'])} new)" if saved["added"] else " (none new)") + "."]
+    if saved["updated"]:
+        names = ", ".join(sorted(set(saved["updated"])))
+        parts.append(f"Updated the key for: {names}.")
+    if result["skipped"]:
+        skipped = "; ".join(f"{s['name']} ({s['reason']})" for s in result["skipped"])
+        parts.append(f"Skipped {len(result['skipped'])}: {skipped}.")
+    if plugin.device_import.get("after_import"):
+        parts.append(plugin.device_import["after_import"])
+    return " ".join(parts)
 
 
 @router.post("/plugins/{name}/devices")
@@ -1263,28 +1297,6 @@ def admin_update_sensor(
     except ValueError as exc:
         return RedirectResponse(url=f"/admin/sensors/{sensor_id}/edit?error={quote(str(exc))}", status_code=303)
     return RedirectResponse(url=f"/admin/enclosures/{enclosure_id}", status_code=303)
-
-
-@router.post("/plugs/discover-tuya")
-async def admin_discover_tuya_plugs():
-    """Backs every Add Plug/Add Plug Group form's "Discover Devices" button (see ADR 0030) — same
-    JSON-endpoint exception to the redirect-and-redisplay convention as /sensors/discover (ADR
-    0029). Needs Tuya Cloud Credentials saved first; never touches the database — see
-    discover_tuya()."""
-    settings = pq.get_plugin_settings("tuya_lan")  # see ADR 0061: moved off app_setting
-    access_id = settings.get("access_id")
-    access_secret = settings.get("access_secret")
-    if not access_id or not access_secret:
-        return JSONResponse(
-            {"error": 'Save your Tuya Cloud Access ID and Access Secret on the '
-                      '<a href="/admin/plugins/tuya_lan#settings">Tuya Plugin Settings page</a> first.'},
-            status_code=400,
-        )
-    try:
-        devices = await discover_tuya(access_id, access_secret, settings.get("api_region") or "us")
-    except Exception as exc:  # Tuya's cloud can reject credentials or be unreachable
-        return JSONResponse({"error": f"Discovery failed: {exc}"}, status_code=502)
-    return JSONResponse({"devices": devices})
 
 
 @router.post("/plugs")

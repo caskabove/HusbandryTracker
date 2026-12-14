@@ -81,6 +81,11 @@ def test_user_role_is_forbidden_from_admin_only_pages(temp_db):
         client.post("/login", data={"username": "bob", "password": "supersecret2", "next": ""})
         assert client.get("/admin/app").status_code == 403
         assert client.get("/admin/").status_code == 403
+        # Plugin Settings pages and their endpoints carry device keys and Plugin secrets.
+        assert client.get("/admin/plugins/tuya_lan").status_code == 403
+        assert client.get("/admin/plugins/tuya_lan/known-devices").status_code == 403
+        assert client.post("/admin/plugins/kasa_lan/settings", data={"password": "x"}).status_code == 403
+        assert client.post("/admin/plugins/tuya_lan/activate").status_code == 403
         # Not gated in Phase 1 — ownership filtering is a later phase, not this one.
         assert client.get("/").status_code in (200, 303)
 
