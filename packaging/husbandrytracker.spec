@@ -53,6 +53,8 @@ DATAS = [
     (str(REPO_ROOT / "plugins" / "kasa_lan" / "manifest.json"), "plugins/kasa_lan"),
     (str(REPO_ROOT / "plugins" / "log_husbandry" / "manifest.json"), "plugins/log_husbandry"),
     (str(REPO_ROOT / "plugins" / "log_husbandry" / "skill"), "plugins/log_husbandry/skill"),
+    (str(REPO_ROOT / "plugins" / "husbandry_assistant" / "manifest.json"), "plugins/husbandry_assistant"),
+    (str(REPO_ROOT / "plugins" / "husbandry_assistant" / "skill"), "plugins/husbandry_assistant/skill"),
 ]
 
 # The release version (see version.py) — written from the git tag by .github/workflows/release.yml
@@ -83,6 +85,10 @@ HIDDEN_IMPORTS = (
     # python-kasa picks protocol/transport classes per device family at runtime.
     + collect_submodules("kasa")
     + collect_submodules("plugins.log_husbandry")
+    # Only its init is bundled for now, so Admin can list and activate it. Its MCP server runs
+    # under the AI Assistant, not this app; a frozen build of it comes with the Connect panel
+    # (RHA-139).
+    + ["plugins.husbandry_assistant.init"]
     # Named explicitly as well, so they're resolved through Analysis's own PATHEX even if
     # collect_submodules above ever comes back empty again.
     + ["plugins.govee_ble.init", "plugins.tuya_lan.init", "plugins.kasa_lan.init", "plugins.log_husbandry.init"]
@@ -98,6 +104,7 @@ HIDDEN_IMPORTS = (
 
 _REQUIRED_PLUGIN_MODULES = {
     "plugins.govee_ble.init", "plugins.tuya_lan.init", "plugins.kasa_lan.init", "plugins.log_husbandry.init",
+    "plugins.husbandry_assistant.init",
     "plugins.govee_ble.discover", "plugins.tuya_lan.discover", "plugins.kasa_lan.discover",
 }
 UVICORN_DATAS, UVICORN_BINARIES, _ = collect_all("uvicorn")

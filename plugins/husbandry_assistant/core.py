@@ -1,0 +1,487 @@
+"""The Husbandry Assistant's logic, kept apart from the MCP wiring (mcp_server.py) so it can be
+tested without an AI Assistant. See CONTEXT.md: Husbandry Assistant, Skill Ability, Duplicate
+Check, Estimate when never what; ADR 0068.
+
+Like every Plugin, this never opens the database. Reads come from the Registry snapshot Ingest
+exports (data/registry/husbandry_assistant.json); writes are Plugin Events dropped into the Inbox
+for Ingest to re-check and apply, so they still land if Husbandry Tracker is stopped right now.
+
+Everything a tool returns is plain JSON-ready data. A problem the AI Assistant should relay to the
+user (an unknown id, an unconfirmed write, a likely duplicate) raises AssistantError with a message
+written for that.
+"""
+from __future__ import annotations
+
+import json
+from datetime import date, datetime, timedelta
+
+import plugins.common as common
+from web.status import care_interval_status
+
+PLUGIN = "husbandry_assistant"
+
+CARE_KINDS = ("feeding", "watering", "spot_clean", "deep_clean")
+RECORD_TYPES = ("care_event", "animal_log", "shed_log", "enclosure_note", "manual_reading")
+
+# Period Slots (see CONTEXT.md: Period Slot). Copies of web/queries.py's PERIOD_SLOTS and
+# PERIOD_SLOT_HOUR_RANGES, since importing web.queries would pull in the database layer; a test
+# keeps the two in step.
+PERIOD_SLOT_ANCHOR_HOURS = {"morning": 8, "afternoon": 14, "night": 20}
+PERIOD_SLOT_HOUR_RANGES = (("morning", 0, 11), ("afternoon", 12, 17), ("night", 18, 23))
+
+# Metric key -> sensor_reading column. Temperature is said and shown in °F but stored in °C.
+READING_COLUMNS = {
+    "temperature": "temperature_c", "humidity": "humidity_pct", "uvb": "uvb_index", "ph": "ph",
+    "alkalinity": "alkalinity_dkh", "tds": "tds_ppm", "nitrate": "nitrate_ppm",
+    "specific_gravity": "specific_gravity", "salinity": "salinity_ppm", "calcium": "calcium_ppm",
+    "magnesium": "magnesium_ppm", "phosphate": "phosphate_ppm",
+}
+
+SHED_STUCK_LOCATION_CODES = ("eye_caps", "tail_tip", "toes")
+
+# Duplicate Window (see CONTEXT.md: Duplicate Check): a quarter of the Care Interval either side,
+# but never narrower than half a day. A kind done daily or more often is judged by Period Slot
+# instead: same day, same slot.
+DUPLICATE_WINDOW_FRACTION = 0.25
+DUPLICATE_WINDOW_MIN = timedelta(hours=12)
+
+_PENDING_SKILLS = ("husbandry_assistant", "log_husbandry")
+
+
+class AssistantError(Exception):
+    """A problem to tell the user about, in words they can act on."""
+
+
+# --- the snapshot --------------------------------------------------------------------------------
+
+def load_snapshot() -> dict:
+    path = common.REGISTRY_DIR / f"{PLUGIN}.json"
+    if not path.exists():
+        raise AssistantError(
+            "Husbandry Tracker hasn't shared its records with the Husbandry Assistant yet. Make sure "
+            "the Husbandry Assistant is activated (App Admin > Plugins) and Husbandry Tracker has "
+            "been running for a few seconds since."
+        )
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:  # caught mid-write; Ingest writes atomically, so just retry
+        return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _by_id(rows: list[dict], row_id: int, what: str) -> dict:
+    for row in rows:
+        if row["id"] == row_id:
+            return row
+    raise AssistantError(f"There's no {what} with id {row_id}. Use find to look it up by name.")
+
+
+def _enclosure(snap: dict, enclosure_id: int) -> dict:
+    return _by_id(snap["enclosures"], enclosure_id, "Enclosure")
+
+
+def _animal(snap: dict, animal_id: int) -> dict:
+    return _by_id(snap["animals"], animal_id, "Animal")
+
+
+def _sensor(snap: dict, sensor_id: int) -> dict:
+    return _by_id(snap["manual_sensors"], sensor_id, "Manual Sensor")
+
+
+def _names(snap: dict) -> tuple[dict[int, str], dict[int, str], dict[int, str]]:
+    return ({r["id"]: r["name"] for r in snap["rooms"]},
+            {e["id"]: e["name"] for e in snap["enclosures"]},
+            {a["id"]: a["name"] for a in snap["animals"]})
+
+
+# --- time ----------------------------------------------------------------------------------------
+
+def period_slot_for_hour(hour: int) -> str:
+    for name, low, high in PERIOD_SLOT_HOUR_RANGES:
+        if low <= hour <= high:
+            return name
+    raise ValueError(hour)
+
+
+def parse_when(value: str | None, now: datetime | None = None) -> datetime | None:
+    """When something happened, from what the AI Assistant passes: None/"now" for now,
+    "YYYY-MM-DD HH:MM" for an exact time, "YYYY-MM-DD morning|afternoon|night" for a Period Slot,
+    or a bare "YYYY-MM-DD", which lands at Afternoon (see CONTEXT.md: Slot Spread). Local time.
+    Returns None for now. Never accepts the future."""
+    now = now or datetime.now()
+    if value is None or value.strip().lower() in ("", "now"):
+        return None
+    text = value.strip()
+    parts = text.split()
+    try:
+        if len(parts) == 1:
+            when = datetime.combine(date.fromisoformat(parts[0]), datetime.min.time()).replace(
+                hour=PERIOD_SLOT_ANCHOR_HOURS["afternoon"])
+        elif len(parts) == 2 and parts[1].lower() in PERIOD_SLOT_ANCHOR_HOURS:
+            when = datetime.combine(date.fromisoformat(parts[0]), datetime.min.time()).replace(
+                hour=PERIOD_SLOT_ANCHOR_HOURS[parts[1].lower()])
+        else:
+            when = datetime.strptime(text, "%Y-%m-%d %H:%M")
+    except ValueError:
+        raise AssistantError(
+            f"I couldn't read the time {value!r}. Use \"YYYY-MM-DD HH:MM\", \"YYYY-MM-DD morning\" "
+            "(or afternoon/night), a bare \"YYYY-MM-DD\", or \"now\"."
+        ) from None
+    if when > now + timedelta(minutes=5):
+        raise AssistantError(f"{text} is in the future. Only care that already happened can be logged.")
+    return when
+
+
+def _fmt(when: datetime | None) -> str | None:
+    return None if when is None else when.strftime("%Y-%m-%d %H:%M")
+
+
+def _parse_stored(value: str) -> datetime:
+    return datetime.strptime(value[:16], "%Y-%m-%d %H:%M")
+
+
+# --- reads ---------------------------------------------------------------------------------------
+
+def find(name: str) -> dict:
+    """Rooms, Enclosures, Animals and Manual Sensors matching a name, case-insensitive. Exact
+    matches win; with none, anything containing the text. Never guesses between several."""
+    snap = load_snapshot()
+    rooms, enclosures, _ = _names(snap)
+    needle = name.strip().lower()
+
+    def match(rows: list[dict], key: str) -> list[dict]:
+        exact = [r for r in rows if (r.get(key) or "").lower() == needle]
+        return exact or [r for r in rows if needle and needle in (r.get(key) or "").lower()]
+
+    return {
+        "rooms": [{"id": r["id"], "name": r["name"]} for r in match(snap["rooms"], "name")],
+        "enclosures": [{"id": e["id"], "name": e["name"], "room": rooms.get(e["room_id"])}
+                       for e in match(snap["enclosures"], "name")],
+        "animals": [{"id": a["id"], "name": a["name"], "species": a["species_common"],
+                     "enclosure_id": a["enclosure_id"], "enclosure": enclosures.get(a["enclosure_id"])}
+                    for a in match(snap["animals"], "name")],
+        "manual_sensors": [{"id": s["id"], "label": s["label"], "enclosure_id": s["enclosure_id"],
+                            "enclosure": enclosures.get(s["enclosure_id"]), "room": rooms.get(s["room_id"])}
+                           for s in match(snap["manual_sensors"], "label")],
+    }
+
+
+def _live_care(enclosure: dict, now: datetime) -> dict:
+    """Care Interval status recomputed against the current time with the Dashboard's own rule, so
+    the answer stays right even if Husbandry Tracker stopped exporting a while ago."""
+    result = {}
+    for kind, care in enclosure["care"].items():
+        days = None if care["last_at"] is None else (now - datetime.fromisoformat(care["last_at"])).days
+        result[kind] = {
+            "interval_days": care["interval_days"],
+            "last_at": care["last_at"],
+            "days_since_last": days,
+            "status": care_interval_status(days, care["interval_days"], care.get("nag_count", 0)).value,
+        }
+    return result
+
+
+def overview(now: datetime | None = None) -> dict:
+    """The whole collection at a glance: each Enclosure with its Animals, Manual Sensors and Care
+    Interval status (green/yellow/red/unknown, same as the Dashboard)."""
+    snap = load_snapshot()
+    now = now or datetime.now()
+    rooms, _, _ = _names(snap)
+    return {
+        "as_of": snap["generated_at"],
+        "enclosures": [{
+            "id": e["id"], "name": e["name"], "room": rooms.get(e["room_id"]),
+            "enclosure_type": e["enclosure_type"], "bioactive": e["bioactive"],
+            "animals": [{"id": a["id"], "name": a["name"], "species": a["species_common"], "sex": a["sex"]}
+                        for a in snap["animals"] if a["enclosure_id"] == e["id"]],
+            "manual_sensors": [{"id": s["id"], "label": s["label"], "metrics": s["metrics"]}
+                               for s in snap["manual_sensors"] if s["enclosure_id"] == e["id"]],
+            "care": _live_care(e, now),
+        } for e in snap["enclosures"]],
+    }
+
+
+def care_status(enclosure_id: int | None = None, now: datetime | None = None) -> list[dict]:
+    """Care Interval status per Enclosure (or one Enclosure): days since each kind was last done,
+    and whether it's green, yellow, red, or unknown (never logged)."""
+    snap = load_snapshot()
+    now = now or datetime.now()
+    enclosures = [_enclosure(snap, enclosure_id)] if enclosure_id is not None else snap["enclosures"]
+    return [{"enclosure_id": e["id"], "enclosure": e["name"], "care": _live_care(e, now)} for e in enclosures]
+
+
+def history(record_type: str = "care_event", enclosure_id: int | None = None, animal_id: int | None = None,
+            care_kind: str | None = None, since: str | None = None, limit: int = 50) -> dict:
+    """Logged records, newest first. record_type is one of care_event, animal_log, shed_log,
+    enclosure_note, manual_reading. Narrow by Enclosure, Animal, Care kind or a start date
+    ("YYYY-MM-DD"). Covers the last history_days days, plus the latest Care Event of each kind."""
+    if record_type not in RECORD_TYPES:
+        raise AssistantError(f"record_type must be one of {', '.join(RECORD_TYPES)}.")
+    snap = load_snapshot()
+    _, enclosures, animals = _names(snap)
+    animal_enclosure = {a["id"]: a["enclosure_id"] for a in snap["animals"]}
+    sensor_enclosure = {s["id"]: s["enclosure_id"] for s in snap["manual_sensors"]}
+    rows = {"care_event": snap["care_events"], "animal_log": snap["animal_logs"], "shed_log": snap["shed_logs"],
+            "enclosure_note": snap["enclosure_notes"], "manual_reading": snap["manual_readings"]}[record_type]
+
+    def enclosure_of(row: dict) -> int | None:
+        if "enclosure_id" in row:
+            return row["enclosure_id"]
+        if "animal_id" in row:
+            return animal_enclosure.get(row["animal_id"])
+        return sensor_enclosure.get(row.get("sensor_id"))
+
+    out = []
+    for row in rows:
+        if enclosure_id is not None and enclosure_of(row) != enclosure_id:
+            continue
+        if animal_id is not None and row.get("animal_id") != animal_id and not (
+                record_type == "care_event" and row.get("animal_id") is None
+                and animal_enclosure.get(animal_id) == row["enclosure_id"]):
+            continue  # an Animal's care includes its Enclosure's whole-Enclosure events
+        if care_kind is not None and row.get("kind") != care_kind:
+            continue
+        if since is not None and row["occurred_at"][:10] < since:
+            continue
+        item = dict(row)
+        if "enclosure_id" in row:
+            item["enclosure"] = enclosures.get(row["enclosure_id"])
+        if row.get("animal_id") is not None:
+            item["animal"] = animals.get(row["animal_id"])
+        out.append(item)
+    out.sort(key=lambda r: r["occurred_at"], reverse=True)
+    return {"as_of": snap["generated_at"], "covers_days": snap["history_days"],
+            "records": out[:max(1, limit)], "total": len(out)}
+
+
+def kb_lookup(query: str) -> list[dict]:
+    """Knowledge Base rows whose common or scientific name contains the query, with each field's
+    label and unit, so care numbers can be quoted as coming from the Knowledge Base."""
+    snap = load_snapshot()
+    needle = query.strip().lower()
+    results = []
+    for category, table in snap["knowledge_base"].items():
+        for row in table["rows"]:
+            names = f"{row.get('common_name') or ''} {row.get('scientific_name') or ''}".lower()
+            if needle and needle in names:
+                results.append({
+                    "category": table["label"],
+                    "common_name": row["common_name"],
+                    "scientific_name": row["scientific_name"],
+                    "values": [{"label": f["label"], "unit": f["unit"], "value": row.get(f["column"])}
+                               for f in table["fields"] if row.get(f["column"]) not in (None, "")],
+                    "notes": row.get("notes"),
+                })
+    return results
+
+
+# --- Duplicate Check -----------------------------------------------------------------------------
+
+def _pending_care_events() -> list[dict]:
+    """Care Events already confirmed and waiting in the Inbox, so asking twice before Ingest runs
+    doesn't log twice."""
+    pending = []
+    for path in (common.INBOX_DIR / "care_event").glob("*.json"):
+        try:
+            event = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if event.get("plugin") not in _PENDING_SKILLS:
+            continue
+        payload = event.get("payload", {})
+        pending.append({"enclosure_id": payload.get("enclosure_id"), "animal_id": payload.get("animal_id"),
+                        "kind": payload.get("care_kind"), "pending": True,
+                        "occurred_at": payload.get("occurred_at") or _utc_to_local(event.get("observed_at"))})
+    return pending
+
+
+def _utc_to_local(observed_at: str | None) -> str | None:
+    if not observed_at:
+        return None
+    from datetime import timezone
+    utc = datetime.strptime(observed_at, "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+    return utc.astimezone().replace(tzinfo=None).strftime("%Y-%m-%d %H:%M")
+
+
+def _is_within_window(existing: datetime, when: datetime, interval_days: int) -> bool:
+    if interval_days <= 1:
+        return existing.date() == when.date() and \
+            period_slot_for_hour(existing.hour) == period_slot_for_hour(when.hour)
+    half_width = max(DUPLICATE_WINDOW_MIN, timedelta(days=interval_days * DUPLICATE_WINDOW_FRACTION))
+    return abs(existing - when) <= half_width
+
+
+def find_duplicates(enclosure_id: int, care_kind: str, when: str | None = None,
+                    animal_id: int | None = None, now: datetime | None = None) -> list[dict]:
+    """Existing (or already-queued) Care Events of the same kind, for the same Enclosure, inside
+    the Duplicate Window around `when` (see CONTEXT.md: Duplicate Check). A Spot-feed also matches
+    a whole-Enclosure Feeding, and the other way round."""
+    if care_kind not in CARE_KINDS:
+        raise AssistantError(f"care_kind must be one of {', '.join(CARE_KINDS)}.")
+    snap = load_snapshot()
+    now = now or datetime.now()
+    enclosure = _enclosure(snap, enclosure_id)
+    target = parse_when(when, now) or now
+    interval = enclosure["care"][care_kind]["interval_days"]
+    matches = []
+    for row in [*snap["care_events"], *_pending_care_events()]:
+        if row["enclosure_id"] != enclosure_id or row["kind"] != care_kind or not row["occurred_at"]:
+            continue
+        if animal_id is not None and row.get("animal_id") not in (None, animal_id):
+            continue  # a different Animal's own Spot-feed
+        if _is_within_window(_parse_stored(row["occurred_at"]), target, interval):
+            matches.append({k: row.get(k) for k in ("id", "occurred_at", "animal_id", "food", "count",
+                                                   "result", "note", "pending") if row.get(k) is not None})
+    return matches
+
+
+# --- writes --------------------------------------------------------------------------------------
+
+def _require_confirmed(confirmed: bool) -> None:
+    if confirmed is not True:
+        raise AssistantError(
+            "Nothing was logged. Show the user exactly what will be logged, get their go-ahead in "
+            "this conversation, then call again with confirmed=true."
+        )
+
+
+def _queued(summary: str) -> dict:
+    return {
+        "queued": True,
+        "summary": summary,
+        "note": "Husbandry Tracker applies this the next time its Ingest runs: within seconds if it's "
+                "running, otherwise next time it starts. It re-checks everything first.",
+    }
+
+
+def _scope(enclosure_id: int | None = None, animal_id: int | None = None, sensor_id: int | None = None) -> str:
+    if animal_id is not None:
+        return f"animal:{animal_id}"
+    if sensor_id is not None:
+        return f"sensor:{sensor_id}"
+    return f"enclosure:{enclosure_id}"
+
+
+def log_care_event(enclosure_id: int, care_kind: str, confirmed: bool, when: str | None = None,
+                   animal_id: int | None = None, note: str | None = None, food: str | None = None,
+                   count: int | None = None, prey_state: str | None = None, result: str | None = None,
+                   allow_duplicate: bool = False) -> dict:
+    """Queue one Care Event. Feeding Detail fields are Feeding-only; leave out any the user didn't
+    say and Husbandry Tracker repeats the last Feeding's. animal_id makes a Feeding a Spot-feed;
+    Watering and Cleaning are always the whole Enclosure."""
+    _require_confirmed(confirmed)
+    snap = load_snapshot()
+    enclosure = _enclosure(snap, enclosure_id)
+    if care_kind not in CARE_KINDS:
+        raise AssistantError(f"care_kind must be one of {', '.join(CARE_KINDS)}.")
+    if animal_id is not None:
+        if care_kind != "feeding":
+            raise AssistantError("Only a Feeding can be for one Animal. Watering and cleaning are for the "
+                                 "whole Enclosure: leave animal_id out.")
+        if _animal(snap, animal_id)["enclosure_id"] != enclosure_id:
+            raise AssistantError(f"Animal {animal_id} isn't in {enclosure['name']}.")
+    feeding_fields = {"food": food, "count": count, "prey_state": prey_state, "result": result}
+    if care_kind != "feeding" and any(v is not None for v in feeding_fields.values()):
+        raise AssistantError("food, count, prey_state and result only apply to a Feeding.")
+    if prey_state is not None and prey_state not in ("live", "frozen_thawed", "dry"):
+        raise AssistantError("prey_state must be live, frozen_thawed or dry.")
+    if result is not None and result not in ("accepted", "refused"):
+        raise AssistantError("result must be accepted or refused.")
+    if count is not None and count < 0:
+        raise AssistantError("count can't be negative.")
+    occurred = parse_when(when)
+    if not allow_duplicate:
+        duplicates = find_duplicates(enclosure_id, care_kind, _fmt(occurred), animal_id)
+        if duplicates:
+            raise AssistantError(
+                f"This looks already logged: {care_kind.replace('_', '-')} for {enclosure['name']} "
+                f"close to that time: {json.dumps(duplicates)}. Ask the user whether it's the same one. "
+                "Only if they say it's a separate one, call again with allow_duplicate=true."
+            )
+    payload = {"enclosure_id": enclosure_id, "care_kind": care_kind,
+               **({"animal_id": animal_id} if animal_id is not None else {}),
+               **({"note": note} if note else {}),
+               **{k: v for k, v in feeding_fields.items() if v is not None},
+               **({"occurred_at": _fmt(occurred)} if occurred else {})}
+    common.write_event(PLUGIN, _scope(enclosure_id, animal_id), "care_event", payload)
+    who = _animal(snap, animal_id)["name"] if animal_id is not None else enclosure["name"]
+    return _queued(f"{care_kind.replace('_', '-').capitalize()} for {who}, {_fmt(occurred) or 'now'}.")
+
+
+def log_animal_entry(animal_id: int, confirmed: bool, when: str | None = None, weight_g: float | None = None,
+                     length_cm: float | None = None, count: int | None = None, condition: str | None = None,
+                     note: str | None = None) -> dict:
+    """Queue one Animal Log entry: any of weight (grams), length (cm), count, condition
+    (poor/ok/good/really_good), with an optional note. Only values the user actually said."""
+    _require_confirmed(confirmed)
+    snap = load_snapshot()
+    animal = _animal(snap, animal_id)
+    values = {"weight_g": weight_g, "length_cm": length_cm, "count": count, "condition": condition}
+    if all(v is None for v in values.values()):
+        raise AssistantError("Give at least one of weight_g, length_cm, count or condition.")
+    if condition is not None and condition not in ("poor", "ok", "good", "really_good"):
+        raise AssistantError("condition must be poor, ok, good or really_good.")
+    for field in ("weight_g", "length_cm"):
+        if values[field] is not None and values[field] <= 0:
+            raise AssistantError(f"{field} must be greater than zero.")
+    if count is not None and count < 0:
+        raise AssistantError("count can't be negative.")
+    occurred = parse_when(when)
+    payload = {"animal_id": animal_id, **{k: v for k, v in values.items() if v is not None},
+               **({"note": note} if note else {}), **({"occurred_at": _fmt(occurred)} if occurred else {})}
+    common.write_event(PLUGIN, _scope(animal_id=animal_id), "animal_log", payload)
+    return _queued(f"Animal Log for {animal['name']}, {_fmt(occurred) or 'now'}.")
+
+
+def log_shed(animal_id: int, completeness: str, confirmed: bool, when: str | None = None,
+             stuck_locations: list[str] | None = None, note: str | None = None) -> dict:
+    """Queue one Shed Log entry. completeness is full or partial; stuck_locations (partial only)
+    takes eye_caps, tail_tip, toes, or the user's own words."""
+    _require_confirmed(confirmed)
+    snap = load_snapshot()
+    animal = _animal(snap, animal_id)
+    if completeness not in ("full", "partial"):
+        raise AssistantError("completeness must be full or partial.")
+    if stuck_locations and completeness != "partial":
+        raise AssistantError("stuck_locations only applies to a partial shed.")
+    occurred = parse_when(when)
+    payload = {"animal_id": animal_id, "completeness": completeness,
+               **({"stuck_locations": stuck_locations} if stuck_locations else {}),
+               **({"note": note} if note else {}), **({"occurred_at": _fmt(occurred)} if occurred else {})}
+    common.write_event(PLUGIN, _scope(animal_id=animal_id), "shed_log", payload)
+    return _queued(f"{completeness.capitalize()} shed for {animal['name']}, {_fmt(occurred) or 'now'}.")
+
+
+def log_enclosure_note(enclosure_id: int, note: str, confirmed: bool, when: str | None = None) -> dict:
+    """Queue one Enclosure Note."""
+    _require_confirmed(confirmed)
+    snap = load_snapshot()
+    enclosure = _enclosure(snap, enclosure_id)
+    if not note or not note.strip():
+        raise AssistantError("The note is empty.")
+    occurred = parse_when(when)
+    payload = {"enclosure_id": enclosure_id, "note": note.strip(),
+               **({"occurred_at": _fmt(occurred)} if occurred else {})}
+    common.write_event(PLUGIN, _scope(enclosure_id), "enclosure_note", payload)
+    return _queued(f"Note on {enclosure['name']}, {_fmt(occurred) or 'now'}.")
+
+
+def log_reading(sensor_id: int, values: dict[str, float], confirmed: bool, when: str | None = None) -> dict:
+    """Queue one Manual Sensor Reading. values maps a metric key the Sensor tracks (see overview)
+    to the number the user said, in the units shown there: temperature in °F. Only values the
+    user actually measured (see CONTEXT.md: Estimate when, never what)."""
+    _require_confirmed(confirmed)
+    snap = load_snapshot()
+    sensor = _sensor(snap, sensor_id)
+    tracked = {m["key"] for m in sensor["metrics"]}
+    if not values:
+        raise AssistantError("Give at least one value.")
+    stored = {}
+    for key, value in values.items():
+        if key not in tracked:
+            raise AssistantError(f"{sensor['label']} doesn't track {key!r}. It tracks: "
+                                 f"{', '.join(sorted(tracked)) or 'nothing yet'}.")
+        stored[READING_COLUMNS[key]] = round((value - 32) * 5 / 9, 2) if key == "temperature" else value
+    occurred = parse_when(when)
+    payload = {"sensor_id": sensor_id, "values": stored, **({"occurred_at": _fmt(occurred)} if occurred else {})}
+    common.write_event(PLUGIN, _scope(sensor_id=sensor_id), "manual_reading", payload)
+    return _queued(f"Reading on {sensor['label']}, {_fmt(occurred) or 'now'}.")
