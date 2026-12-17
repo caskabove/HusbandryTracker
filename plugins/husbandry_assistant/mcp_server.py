@@ -1,0 +1,170 @@
+"""The Husbandry Assistant's local MCP server — see CONTEXT.md: Husbandry Assistant; ADR 0068.
+
+The user's own AI Assistant starts this over stdio when they talk to it. It's a thin layer: every
+tool calls plugins/husbandry_assistant/core.py, which reads the Registry snapshot Ingest exports and
+drops confirmed entries into the Inbox. It never opens the database, so it works while Husbandry
+Tracker is stopped.
+
+Run it from the install folder:
+    .venv\\Scripts\\python.exe -m plugins.husbandry_assistant.mcp_server
+or by path (the install folder is put on sys.path below):
+    .venv\\Scripts\\python.exe plugins\\husbandry_assistant\\mcp_server.py
+
+stdout is the MCP channel: nothing in here may print to it.
+"""
+from __future__ import annotations
+
+import functools
+import sys
+from pathlib import Path
+from typing import Any, Callable, Literal
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
+
+from mcp.server.mcpserver import MCPServer  # noqa: E402
+from mcp.server.mcpserver.exceptions import ToolError  # noqa: E402
+from mcp.types import ToolAnnotations  # noqa: E402
+
+from plugins.husbandry_assistant import core  # noqa: E402
+
+INSTRUCTIONS = """\
+Husbandry Tracker is the user's reptile/animal care logbook. These tools read their records and
+queue new entries. Rules that always apply:
+- Find Enclosures and Animals by name with `find`. If there's no match or several, ask; never guess.
+- Never record a value the user didn't say. You may estimate WHEN something happened, never WHAT.
+- Before any log_* call, show the user everything you're about to log (one combined list for the
+  whole request) and get their go-ahead. Only then call with confirmed=true.
+- If a log call says it looks already logged, show the user the existing entry and ask. Use
+  allow_duplicate=true only if they say it's a separate one.
+- Watering and cleaning are for the whole Enclosure, even when the user names an Animal.
+- Times: "now", "YYYY-MM-DD HH:MM", "YYYY-MM-DD morning|afternoon|night", or "YYYY-MM-DD"
+  (= afternoon). Local time. Never the future.
+- Temperatures are °F.
+- Entries apply when Husbandry Tracker next runs its Ingest; say so instead of claiming they're
+  already on the Dashboard.
+"""
+
+server = MCPServer(name="Husbandry Tracker", instructions=INSTRUCTIONS, version="0.1.0")
+
+_READ = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
+_WRITE = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False)
+
+
+def _tool(annotations: ToolAnnotations) -> Callable:
+    """Registers a tool, turning core.AssistantError into a ToolError so the AI Assistant gets the
+    message as a deliberate answer to relay, not a crash."""
+    def decorate(fn: Callable) -> Callable:
+        @functools.wraps(fn)
+        def wrapper(*args: Any, **kwargs: Any) -> Any:
+            try:
+                return fn(*args, **kwargs)
+            except core.AssistantError as exc:
+                raise ToolError(str(exc)) from None
+        return server.tool(annotations=annotations)(wrapper)
+    return decorate
+
+
+CareKind = Literal["feeding", "watering", "spot_clean", "deep_clean"]
+RecordType = Literal["care_event", "animal_log", "shed_log", "enclosure_note", "manual_reading"]
+
+
+@_tool(_READ)
+def find(name: str) -> dict:
+    """Look up Rooms, Enclosures, Animals and Manual Sensors by name (case-insensitive). Returns ids
+    to use with the other tools."""
+    return core.find(name)
+
+
+@_tool(_READ)
+def overview() -> dict:
+    """The whole collection: every Enclosure with its Animals, Manual Sensors (and the metrics each
+    tracks, with Target Ranges) and Care Interval status for Feeding, Watering, Spot-clean and
+    Deep-clean (green/yellow/red/unknown, the same rule the Dashboard uses)."""
+    return core.overview()
+
+
+@_tool(_READ)
+def care_status(enclosure_id: int | None = None) -> list[dict]:
+    """What's due or overdue: days since each Care kind was last done and its status, for every
+    Enclosure or just one."""
+    return core.care_status(enclosure_id)
+
+
+@_tool(_READ)
+def history(record_type: RecordType = "care_event", enclosure_id: int | None = None,
+            animal_id: int | None = None, care_kind: CareKind | None = None, since: str | None = None,
+            limit: int = 50) -> dict:
+    """Logged records, newest first. Narrow by Enclosure, Animal, Care kind, or a start date
+    ("YYYY-MM-DD"). Covers the recent past (see covers_days) plus the latest Care Event of each
+    kind however old."""
+    return core.history(record_type, enclosure_id, animal_id, care_kind, since, limit)
+
+
+@_tool(_READ)
+def find_duplicates(enclosure_id: int, care_kind: CareKind, when: str | None = None,
+                    animal_id: int | None = None) -> list[dict]:
+    """Care Events already logged (or queued) close enough to `when` that a new one might be the
+    same thing. The window scales with that kind's Care Interval. Use before proposing entries,
+    especially when catching up several days."""
+    return core.find_duplicates(enclosure_id, care_kind, when, animal_id)
+
+
+@_tool(_READ)
+def knowledge_base_lookup(query: str) -> list[dict]:
+    """Care numbers from the user's own Knowledge Base for species whose common or scientific name
+    contains the query. Quote these as coming from their Knowledge Base."""
+    return core.kb_lookup(query)
+
+
+@_tool(_WRITE)
+def log_care_event(enclosure_id: int, care_kind: CareKind, confirmed: bool, when: str | None = None,
+                   animal_id: int | None = None, note: str | None = None, food: str | None = None,
+                   count: int | None = None,
+                   prey_state: Literal["live", "frozen_thawed", "dry"] | None = None,
+                   result: Literal["accepted", "refused"] | None = None,
+                   allow_duplicate: bool = False) -> dict:
+    """Queue a Feeding, Watering, Spot-clean or Deep-clean. animal_id makes a Feeding a Spot-feed
+    for one Animal (Feeding only). Leave out Feeding details the user didn't say; Husbandry Tracker
+    repeats the last Feeding's. Requires confirmed=true after the user approved it."""
+    return core.log_care_event(enclosure_id, care_kind, confirmed, when, animal_id, note, food, count,
+                               prey_state, result, allow_duplicate)
+
+
+@_tool(_WRITE)
+def log_animal_entry(animal_id: int, confirmed: bool, when: str | None = None, weight_g: float | None = None,
+                     length_cm: float | None = None, count: int | None = None,
+                     condition: Literal["poor", "ok", "good", "really_good"] | None = None,
+                     note: str | None = None) -> dict:
+    """Queue a Growth & Condition entry for one Animal: weight (g), length (cm), count, and/or
+    condition. Requires confirmed=true after the user approved it."""
+    return core.log_animal_entry(animal_id, confirmed, when, weight_g, length_cm, count, condition, note)
+
+
+@_tool(_WRITE)
+def log_shed(animal_id: int, completeness: Literal["full", "partial"], confirmed: bool, when: str | None = None,
+             stuck_locations: list[str] | None = None, note: str | None = None) -> dict:
+    """Queue a shed for one Animal. For a partial shed, stuck_locations takes eye_caps, tail_tip,
+    toes, or the user's own words. Requires confirmed=true after the user approved it."""
+    return core.log_shed(animal_id, completeness, confirmed, when, stuck_locations, note)
+
+
+@_tool(_WRITE)
+def log_enclosure_note(enclosure_id: int, note: str, confirmed: bool, when: str | None = None) -> dict:
+    """Queue a free-text note about an Enclosure. Requires confirmed=true after the user approved it."""
+    return core.log_enclosure_note(enclosure_id, note, confirmed, when)
+
+
+@_tool(_WRITE)
+def log_reading(sensor_id: int, values: dict[str, float], confirmed: bool, when: str | None = None) -> dict:
+    """Queue a Manual Sensor Reading. values maps metric keys the Sensor tracks (see overview, e.g.
+    "temperature", "humidity", "ph") to what the user measured; temperature in °F. Requires
+    confirmed=true after the user approved it."""
+    return core.log_reading(sensor_id, values, confirmed, when)
+
+
+def main() -> None:
+    server.run("stdio")
+
+
+if __name__ == "__main__":
+    main()

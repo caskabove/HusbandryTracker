@@ -2,13 +2,15 @@
 
 1. Exports each Plugin's Registry (data/registry/<plugin>.json) from the sensor/plug tables, so a
    Plugin never queries the database directly to learn what to watch — plus one Skill-specific
-   export, log_husbandry's own Rooms/Enclosures/Animals snapshot (see CONTEXT.md: Skill; ADR 0046).
+   export, log_husbandry's own Rooms/Enclosures/Animals snapshot (see CONTEXT.md: Skill; ADR 0046),
+   and the Husbandry Assistant's larger one with history and the Knowledge Base (ADR 0068).
    Every Registry export, device Plugin or Skill alike, is gated on being an Active Plugin (see
    CONTEXT.md: Active Plugin; ADR 0045/0047) — deactivating one removes its file the same way
    deregistering its last device already did.
 2. Drains the Inbox (data/inbox/<kind>/*.json), validating every Plugin Event against
    schemas/plugin_event.schema.json before writing the resulting Reading/Plug State Transition/
-   Data Capture/Log Event/Care Event, then evaluating Alert Conditions. A device-observation kind
+   Data Capture/Log Event/Care Event (or a Husbandry Assistant Animal Log/Shed Log/Enclosure
+   Note/Manual Sensor Reading), then evaluating Alert Conditions. A device-observation kind
    whose Plugin isn't Active is silently dropped, same as an unregistered device (routine, not
    worth surfacing); a Log Event skips Alert evaluation entirely (it's not about a registered
    Sensor/Plug); a Care Event Plugin Event also skips it, and quarantines — rather than silently
@@ -30,7 +32,7 @@ import json
 import shutil
 import sys
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -41,15 +43,31 @@ from active_plugins import read_active_plugins
 from app_paths import APP_ROOT
 from db.db import backup_database, get_connection, init_db
 from ingest import alerts
-from web.admin_queries import get_last_feeding_detail, log_feeding
+from schemas.enclosure_types import TARGET_RANGE_METRICS
+from schemas.species_profile_kb import PROFILE_CATEGORIES
+from web.admin_queries import (
+    create_shed_log,
+    get_last_feeding_detail,
+    log_animal_entry,
+    log_enclosure_note,
+    log_feeding,
+)
 from web.image_storage import IMAGES_DIR
-from web.queries import log_care_event
+from web.queries import log_care_event, log_reading
 
 INBOX_DIR = APP_ROOT / "data" / "inbox"
 REGISTRY_DIR = APP_ROOT / "data" / "registry"
 REJECTED_DIR = INBOX_DIR / "_rejected"
 SCHEMA_PATH = APP_ROOT / "schemas" / "plugin_event.schema.json"
-EVENT_KINDS = ["sensor_reading", "plug_state", "plug_telemetry", "log", "care_event"]
+# The Skill-written kinds (care_event onward) carry a specific, human-confirmed action, so each one
+# quarantines rather than silently dropping when it can't be applied — see _apply_event.
+SKILL_EVENT_KINDS = ["care_event", "animal_log", "shed_log", "enclosure_note", "manual_reading"]
+EVENT_KINDS = ["sensor_reading", "plug_state", "plug_telemetry", "log", *SKILL_EVENT_KINDS]
+
+# How far back the Husbandry Assistant's Registry export reaches for history (see
+# _export_husbandry_assistant_registry). Long enough for a once-a-week keeper's Reconcile and for
+# Check-in's "lately" questions; the latest Care Event of each kind is always included regardless.
+ASSISTANT_HISTORY_DAYS = 120
 
 DEFAULT_SCAN_INTERVAL_SECONDS = 5
 
@@ -82,7 +100,7 @@ def _atomic_write_json(path: Path, data) -> None:
 # Plugin — it's never a key in _export_registry()'s entries_by_plugin (no sensor/plug row ever
 # references it), so _export_registry()'s own stale-file cleanup below must not treat its file as
 # an orphan and delete it out from under that other function. See CONTEXT.md: Plugin Contract.
-_SKILL_REGISTRY_NAMES = {"log_husbandry"}
+_SKILL_REGISTRY_NAMES = {"log_husbandry", "husbandry_assistant"}
 
 
 def _export_registry() -> None:
@@ -173,6 +191,146 @@ def _export_log_husbandry_registry() -> None:
         enclosures = [dict(row) for row in conn.execute("SELECT id, name, room_id FROM enclosure")]
         animals = [dict(row) for row in conn.execute("SELECT id, name, enclosure_id FROM animal")]
     _atomic_write_json(path, {"rooms": rooms, "enclosures": enclosures, "animals": animals})
+
+
+_CARE_KINDS = ("feeding", "watering", "spot_clean", "deep_clean")
+_METRICS_BY_COLUMN = {m.reading_column: m for m in TARGET_RANGE_METRICS}
+
+
+def _c_to_f(value: float | None) -> float | None:
+    return None if value is None else round(value * 9 / 5 + 32, 1)
+
+
+def _export_husbandry_assistant_registry() -> None:
+    """See CONTEXT.md: Husbandry Assistant, Skill Ability; ADR 0068. Everything the Husbandry
+    Assistant's local MCP server needs to answer and to check before it writes, since it never
+    opens the database: the collection (with each Enclosure's Owner, for Assistant Key scoping),
+    Care Intervals with the Dashboard's own Care Interval status (computed here with web/status.py,
+    so Check-in and the app can't disagree), Manual Sensors with their Target Ranges, recent
+    history for the Duplicate Check and Day Spread, and the Knowledge Base. ADR 0046 kept history
+    out of log_husbandry's export; ADR 0068 reverses that for this Skill only.
+
+    Temperatures are given in °F alongside the stored °C, since °F is what the app shows and what
+    a keeper says. Only exported while husbandry_assistant is an Active Plugin."""
+    from web.queries import days_since  # deferred: same import-cost reason as _export_runtime_settings
+    from web.status import care_interval_status
+
+    path = REGISTRY_DIR / "husbandry_assistant.json"
+    if "husbandry_assistant" not in read_active_plugins():
+        path.unlink(missing_ok=True)
+        return
+
+    since = (datetime.now() - timedelta(days=ASSISTANT_HISTORY_DAYS)).strftime("%Y-%m-%d %H:%M:%S")
+    with get_connection() as conn:
+        rooms = [dict(row) for row in conn.execute("SELECT id, name FROM room ORDER BY name")]
+
+        enclosures = []
+        for row in conn.execute("SELECT * FROM enclosure ORDER BY name"):
+            care = {}
+            for kind in _CARE_KINDS:
+                last = conn.execute(
+                    "SELECT MAX(occurred_at) AS at FROM care_event WHERE enclosure_id = ? AND kind = ?",
+                    (row["id"], kind),
+                ).fetchone()["at"]
+                interval = row[f"{kind}_interval_days"]
+                since_last = days_since(last)
+                care[kind] = {
+                    "interval_days": interval,
+                    "nag_count": row[f"{kind}_nag_count"],
+                    "last_at": last,
+                    "days_since_last": since_last,
+                    "status": care_interval_status(since_last, interval, row[f"{kind}_nag_count"]).value,
+                }
+            enclosures.append({
+                "id": row["id"], "name": row["name"], "room_id": row["room_id"],
+                "owner_user_id": row["owner_user_id"], "enclosure_type": row["enclosure_type"],
+                "bioactive": bool(row["bioactive"]), "care": care,
+            })
+
+        animals = [dict(row) for row in conn.execute(
+            "SELECT id, name, enclosure_id, species_common, species_scientific, species_profile, sex "
+            "FROM animal ORDER BY name"
+        )]
+
+        manual_sensors = []
+        for row in conn.execute("SELECT * FROM sensor WHERE tracking_mode = 'manual' ORDER BY label"):
+            metrics = []
+            for metric in TARGET_RANGE_METRICS:
+                low, high = row[metric.min_column], row[metric.max_column]
+                if low is None and high is None:
+                    continue  # a Manual Sensor only logs the metrics it tracks (see CONTEXT.md: Reading)
+                if metric.converts_f_c:
+                    low, high = _c_to_f(low), _c_to_f(high)
+                metrics.append({"key": metric.key, "label": metric.label or metric.key,
+                                "unit": metric.unit.strip(), "target_min": low, "target_max": high})
+            manual_sensors.append({"id": row["id"], "label": row["label"], "enclosure_id": row["enclosure_id"],
+                                   "room_id": row["room_id"], "metrics": metrics})
+
+        # Recent Care Events, plus the latest of each kind per Enclosure however old, so a Day
+        # Spread always has its starting point (see CONTEXT.md: Day Spread).
+        care_events = [dict(row) for row in conn.execute(
+            """SELECT ce.id, ce.enclosure_id, ce.animal_id, ce.kind, ce.occurred_at, ce.note,
+                      ce.logged_by_user_id, fd.food, fd.count, fd.prey_state, fd.result
+               FROM care_event ce LEFT JOIN feeding_detail fd ON fd.care_event_id = ce.id
+               WHERE ce.occurred_at >= ?
+                  OR ce.id IN (SELECT id FROM care_event c2
+                               WHERE c2.occurred_at = (SELECT MAX(c3.occurred_at) FROM care_event c3
+                                                       WHERE c3.enclosure_id = c2.enclosure_id
+                                                         AND c3.kind = c2.kind))
+               ORDER BY ce.occurred_at""",
+            (since,),
+        )]
+        animal_logs = [dict(row) for row in conn.execute(
+            "SELECT id, animal_id, weight_g, length_cm, count, condition, note, occurred_at, logged_by_user_id "
+            "FROM animal_log WHERE occurred_at >= ? ORDER BY occurred_at", (since,))]
+        shed_logs = [dict(row) for row in conn.execute(
+            "SELECT id, animal_id, completeness, stuck_locations, note, occurred_at, logged_by_user_id "
+            "FROM shed_log WHERE occurred_at >= ? ORDER BY occurred_at", (since,))]
+        enclosure_notes = [dict(row) for row in conn.execute(
+            "SELECT id, enclosure_id, note, occurred_at, logged_by_user_id "
+            "FROM enclosure_note WHERE occurred_at >= ? ORDER BY occurred_at", (since,))]
+
+        reading_columns = ", ".join(m.reading_column for m in TARGET_RANGE_METRICS)
+        manual_readings = []
+        for row in conn.execute(
+            f"""SELECT r.id, r.sensor_id, r.recorded_at, r.logged_by_user_id, {reading_columns}
+                FROM sensor_reading r JOIN sensor s ON s.id = r.sensor_id
+                WHERE s.tracking_mode = 'manual' AND r.recorded_at >= ? ORDER BY r.recorded_at""",
+            (since,),
+        ):
+            values = {}
+            for column, metric in _METRICS_BY_COLUMN.items():
+                if row[column] is not None:
+                    values[metric.key] = _c_to_f(row[column]) if metric.converts_f_c else row[column]
+            manual_readings.append({"id": row["id"], "sensor_id": row["sensor_id"],
+                                    "occurred_at": row["recorded_at"],
+                                    "logged_by_user_id": row["logged_by_user_id"], "values": values})
+
+        knowledge_base = {}
+        for category in PROFILE_CATEGORIES:
+            columns = ["profile_key", "common_name", "scientific_name", *(f.column for f in category.fields), "notes"]
+            knowledge_base[category.key] = {
+                "label": category.label,
+                "fields": [{"column": f.column, "label": f.label, "unit": f.unit} for f in category.fields],
+                "rows": [dict(row) for row in conn.execute(
+                    f"SELECT {', '.join(columns)} FROM {category.table} ORDER BY sort_order, common_name")],
+            }
+
+    _atomic_write_json(path, {
+        "schema_version": 1,
+        "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "history_days": ASSISTANT_HISTORY_DAYS,
+        "rooms": rooms,
+        "enclosures": enclosures,
+        "animals": animals,
+        "manual_sensors": manual_sensors,
+        "care_events": care_events,
+        "animal_logs": animal_logs,
+        "shed_logs": shed_logs,
+        "enclosure_notes": enclosure_notes,
+        "manual_readings": manual_readings,
+        "knowledge_base": knowledge_base,
+    })
 
 
 def _quarantine(path: Path, reason: str) -> None:
@@ -289,30 +447,26 @@ def _apply_event(event: dict) -> None:
         # silently dropping — this is a specific, human-confirmed action, not a routine device
         # poll, so a failure needs to stay visible.
         #
-        # occurred_at is deliberately NOT taken from this event's own observed_at (UTC) — unlike
-        # every other kind above, care_event.occurred_at is stored as LOCAL wall-clock time (see
-        # web/queries.py's _normalize_datetime_local), and this Skill doesn't support backdating
-        # yet anyway (ADR 0046) — passing occurred_at=None lets it default to "now" in the right
-        # timezone instead of misinterpreting a UTC stamp as local.
+        # occurred_at is deliberately NOT taken from this event's own observed_at (UTC, when the
+        # file was written) — care_event.occurred_at is stored as LOCAL wall-clock time (see
+        # web/queries.py's _normalize_datetime_local). A backdated event carries the user's own
+        # local time in payload.occurred_at (ADR 0068); without one, None lets it default to "now"
+        # in the right timezone instead of misinterpreting a UTC stamp as local.
         #
         # Unlike the three device kinds above (silently dropped when their Plugin isn't Active —
         # see this function's own top), a care_event whose Plugin isn't currently Active raises
         # instead, for the same "stay visible" reason as a stale enclosure_id/animal_id below —
         # e.g. the Skill wrote this while Active, then got deactivated before Ingest drained it.
-        if plugin not in read_active_plugins():
-            raise ValueError(f"{plugin!r} is not an Active Plugin")
+        _require_active(plugin)
         enclosure_id = payload["enclosure_id"]
         animal_id = payload.get("animal_id")
         care_kind = payload["care_kind"]
         note = payload.get("note")
+        occurred_at = _checked_occurred_at(payload)
 
-        with get_connection() as conn:
-            if conn.execute("SELECT 1 FROM enclosure WHERE id = ?", (enclosure_id,)).fetchone() is None:
-                raise ValueError(f"Enclosure {enclosure_id} does not exist")
-            if animal_id is not None and conn.execute(
-                "SELECT 1 FROM animal WHERE id = ? AND enclosure_id = ?", (animal_id, enclosure_id)
-            ).fetchone() is None:
-                raise ValueError(f"Animal {animal_id} does not belong to Enclosure {enclosure_id}")
+        _require_enclosure(enclosure_id)
+        if animal_id is not None:
+            _require_animal(animal_id, enclosure_id)
 
         if care_kind == "feeding":
             food = payload.get("food")
@@ -332,10 +486,89 @@ def _apply_event(event: dict) -> None:
                     prey_state = last["prey_state"] if last is not None else "frozen_thawed"
                 if result is None:
                     result = last["result"] if last is not None else "accepted"
-            log_feeding(enclosure_id, note=note, animal_id=animal_id,
+            log_feeding(enclosure_id, note=note, occurred_at=occurred_at, animal_id=animal_id,
                         food=food, count=count, prey_state=prey_state, result=result)
         else:
-            log_care_event(enclosure_id, care_kind, note=note, animal_id=animal_id)
+            log_care_event(enclosure_id, care_kind, note=note, occurred_at=occurred_at, animal_id=animal_id)
+
+    # The Husbandry Assistant's other record kinds (ADR 0068). Same treatment as care_event: an
+    # inactive Plugin, a stale id or a bad value raises, so _drain_inbox quarantines it in view.
+    # No Alert evaluation, matching the web forms' own hand-logging of these.
+    elif kind == "animal_log":
+        _require_active(plugin)
+        _require_animal(payload["animal_id"])
+        log_animal_entry(payload["animal_id"], occurred_at=_checked_occurred_at(payload),
+                         weight_g=payload.get("weight_g"), length_cm=payload.get("length_cm"),
+                         count=payload.get("count"), condition=payload.get("condition"),
+                         note=payload.get("note"))
+
+    elif kind == "shed_log":
+        _require_active(plugin)
+        _require_animal(payload["animal_id"])
+        create_shed_log(payload["animal_id"], payload["completeness"],
+                        stuck_locations=payload.get("stuck_locations"), note=payload.get("note"),
+                        occurred_at=_checked_occurred_at(payload))
+
+    elif kind == "enclosure_note":
+        _require_active(plugin)
+        _require_enclosure(payload["enclosure_id"])
+        log_enclosure_note(payload["enclosure_id"], payload["note"], occurred_at=_checked_occurred_at(payload))
+
+    elif kind == "manual_reading":
+        _require_active(plugin)
+        sensor_id = payload["sensor_id"]
+        values = payload["values"]
+        with get_connection() as conn:
+            sensor = conn.execute("SELECT * FROM sensor WHERE id = ?", (sensor_id,)).fetchone()
+        if sensor is None:
+            raise ValueError(f"Sensor {sensor_id} does not exist")
+        if sensor["tracking_mode"] != "manual":
+            raise ValueError(f"Sensor {sensor_id} is a Smart Sensor; only a Manual Sensor takes hand-logged Readings")
+        for column in values:
+            metric = _METRICS_BY_COLUMN[column]
+            if sensor[metric.min_column] is None and sensor[metric.max_column] is None:
+                raise ValueError(f"Sensor {sensor_id} doesn't track {metric.key} (no Target Range set)")
+        log_reading(sensor_id, values, recorded_at=_checked_occurred_at(payload))
+
+
+# A small allowance for clock skew between the machine the AI Assistant wrote on and this one.
+_FUTURE_SLACK = timedelta(minutes=5)
+
+
+def _require_active(plugin: str) -> None:
+    if plugin not in read_active_plugins():
+        raise ValueError(f"{plugin!r} is not an Active Plugin")
+
+
+def _require_enclosure(enclosure_id: int) -> None:
+    with get_connection() as conn:
+        if conn.execute("SELECT 1 FROM enclosure WHERE id = ?", (enclosure_id,)).fetchone() is None:
+            raise ValueError(f"Enclosure {enclosure_id} does not exist")
+
+
+def _require_animal(animal_id: int, enclosure_id: int | None = None) -> None:
+    with get_connection() as conn:
+        row = conn.execute("SELECT enclosure_id FROM animal WHERE id = ?", (animal_id,)).fetchone()
+    if row is None:
+        raise ValueError(f"Animal {animal_id} does not exist")
+    if enclosure_id is not None and row["enclosure_id"] != enclosure_id:
+        raise ValueError(f"Animal {animal_id} does not belong to Enclosure {enclosure_id}")
+
+
+def _checked_occurred_at(payload: dict) -> str | None:
+    """The payload's local occurred_at ("YYYY-MM-DD HH:MM", already shape-checked by the schema),
+    or None for "now". A real calendar date is required, and never one in the future: the
+    Husbandry Assistant only ever records what already happened."""
+    value = payload.get("occurred_at")
+    if value is None:
+        return None
+    try:
+        when = datetime.strptime(value, "%Y-%m-%d %H:%M")
+    except ValueError:
+        raise ValueError(f"occurred_at {value!r} is not a real date and time") from None
+    if when > datetime.now() + _FUTURE_SLACK:
+        raise ValueError(f"occurred_at {value!r} is in the future")
+    return value
 
 
 def _drain_inbox(validator: jsonschema.Draft202012Validator) -> None:
@@ -463,6 +696,7 @@ def main() -> None:
         while True:
             _export_registry()
             _export_log_husbandry_registry()
+            _export_husbandry_assistant_registry()
             _export_runtime_settings()
             _drain_inbox(validator)
             _run_periodic_unreachable_checks()

@@ -865,6 +865,28 @@ def _insert_animal_log(animal_id: int, occurred_at: str | None, **fields) -> Non
         )
 
 
+def log_animal_entry(animal_id: int, occurred_at: str | None = None, weight_g: float | None = None,
+                     length_cm: float | None = None, count: int | None = None,
+                     condition: str | None = None, note: str | None = None) -> None:
+    """One Animal Log row carrying whichever of the four metrics were given (see CONTEXT.md: Animal
+    Log) — for a caller that receives them together, like Ingest applying a Husbandry Assistant
+    event (ADR 0068). The per-metric log_animal_* functions below stay the web forms' path."""
+    if weight_g is not None and weight_g <= 0:
+        raise ValueError("Weight must be greater than zero.")
+    if length_cm is not None and length_cm <= 0:
+        raise ValueError("Length must be greater than zero.")
+    if count is not None and count < 0:
+        raise ValueError("Count can't be negative.")
+    if condition is not None and condition not in ANIMAL_CONDITIONS:
+        raise ValueError(f"Unknown Condition: {condition!r}")
+    fields = {name: value for name, value in (("weight_g", weight_g), ("length_cm", length_cm),
+                                               ("count", count), ("condition", condition))
+              if value is not None}
+    if not fields:
+        raise ValueError("An Animal Log entry needs a weight, length, count or condition.")
+    _insert_animal_log(animal_id, occurred_at, **fields, note=note or None)
+
+
 def log_animal_weight(animal_id: int, weight_g: float, occurred_at: str | None = None) -> None:
     if weight_g <= 0:
         raise ValueError("Weight must be greater than zero.")

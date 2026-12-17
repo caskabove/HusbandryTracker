@@ -16,7 +16,8 @@
       "minLength": 1
     },
     "kind": {
-      "enum": ["sensor_reading", "plug_state", "plug_telemetry", "log", "care_event"]
+      "enum": ["sensor_reading", "plug_state", "plug_telemetry", "log", "care_event",
+               "animal_log", "shed_log", "enclosure_note", "manual_reading"]
     },
     "external_id": {
       "description": "The opaque per-Plugin device id this event is about — matches sensor.external_id/plug.external_id for the same plugin. For a \"log\" event this is repurposed as a free-form scope reference instead (e.g. \"enclosure:3\", \"animal:12\", or \"app\" when the entry isn't about any specific entity) — see CONTEXT.md: External ID, Log Event.",
@@ -52,6 +53,22 @@
     {
       "if": { "properties": { "kind": { "const": "care_event" } } },
       "then": { "properties": { "payload": { "$ref": "#/$defs/care_event_payload" } } }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "animal_log" } } },
+      "then": { "properties": { "payload": { "$ref": "#/$defs/animal_log_payload" } } }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "shed_log" } } },
+      "then": { "properties": { "payload": { "$ref": "#/$defs/shed_log_payload" } } }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "enclosure_note" } } },
+      "then": { "properties": { "payload": { "$ref": "#/$defs/enclosure_note_payload" } } }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "manual_reading" } } },
+      "then": { "properties": { "payload": { "$ref": "#/$defs/manual_reading_payload" } } }
     }
   ],
   "$defs": {
@@ -97,7 +114,7 @@
       }
     },
     "care_event_payload": {
-      "description": "See CONTEXT.md: Care Event Plugin Event; ADR 0046. Written by a Skill (today, only log_husbandry) that has already resolved a Room/Enclosure/Animal name to a real id using its own Registry export — Ingest re-validates enclosure_id/animal_id still exist and still relate the way the event claims, and quarantines (rather than silently dropping) on a mismatch, since this represents a specific, human-confirmed action rather than a routine device poll.",
+      "description": "See CONTEXT.md: Care Event Plugin Event; ADR 0046. Written by a Skill (log_husbandry, or husbandry_assistant — ADR 0068) that has already resolved a Room/Enclosure/Animal name to a real id using its own Registry export — Ingest re-validates enclosure_id/animal_id still exist and still relate the way the event claims, and quarantines (rather than silently dropping) on a mismatch, since this represents a specific, human-confirmed action rather than a routine device poll.",
       "type": "object",
       "required": ["enclosure_id", "care_kind"],
       "additionalProperties": false,
@@ -109,7 +126,71 @@
         "food": { "type": ["string", "null"], "description": "Feeding only. Omit/null when the sentence didn't say — Ingest fills it in from the last Feeding." },
         "count": { "type": ["integer", "null"], "description": "Feeding only. Omit/null when the sentence didn't say." },
         "prey_state": { "enum": ["live", "frozen_thawed", "dry", null], "description": "Feeding only. Omit/null when the sentence didn't say — Ingest falls back to the last Feeding's own value, or frozen_thawed if there's no prior Feeding." },
-        "result": { "enum": ["accepted", "refused", null], "description": "Feeding only. Omit/null when the sentence didn't say — Ingest falls back to the last Feeding's own value, or accepted if there's no prior Feeding." }
+        "result": { "enum": ["accepted", "refused", null], "description": "Feeding only. Omit/null when the sentence didn't say — Ingest falls back to the last Feeding's own value, or accepted if there's no prior Feeding." },
+        "occurred_at": { "$ref": "#/$defs/local_occurred_at" }
+      }
+    },
+    "local_occurred_at": {
+      "description": "When it happened, as LOCAL wall-clock time \"YYYY-MM-DD HH:MM\" — the same shape View Data's backdated entry stores (see CONTEXT.md: Period Slot). Omit/null for \"now\". Unlike the envelope's observed_at (UTC, when the file was written), this is what the user reported. See ADR 0068.",
+      "type": ["string", "null"],
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}$"
+    },
+    "animal_log_payload": {
+      "description": "See CONTEXT.md: Animal Log; ADR 0068. One entry, with at least one of weight_g/length_cm/count/condition. Ingest re-validates animal_id and quarantines on a mismatch, same as care_event.",
+      "type": "object",
+      "required": ["animal_id"],
+      "anyOf": [{ "required": ["weight_g"] }, { "required": ["length_cm"] }, { "required": ["count"] }, { "required": ["condition"] }],
+      "additionalProperties": false,
+      "properties": {
+        "animal_id": { "type": "integer" },
+        "weight_g": { "type": "number", "exclusiveMinimum": 0 },
+        "length_cm": { "type": "number", "exclusiveMinimum": 0 },
+        "count": { "type": "integer", "minimum": 0 },
+        "condition": { "enum": ["poor", "ok", "good", "really_good"] },
+        "note": { "type": ["string", "null"] },
+        "occurred_at": { "$ref": "#/$defs/local_occurred_at" }
+      }
+    },
+    "shed_log_payload": {
+      "description": "See CONTEXT.md: Shed Log; ADR 0068. stuck_locations only applies to a partial shed: the fixed codes eye_caps/tail_tip/toes, or free text.",
+      "type": "object",
+      "required": ["animal_id", "completeness"],
+      "additionalProperties": false,
+      "properties": {
+        "animal_id": { "type": "integer" },
+        "completeness": { "enum": ["full", "partial"] },
+        "stuck_locations": { "type": ["array", "null"], "items": { "type": "string", "minLength": 1 } },
+        "note": { "type": ["string", "null"] },
+        "occurred_at": { "$ref": "#/$defs/local_occurred_at" }
+      }
+    },
+    "enclosure_note_payload": {
+      "description": "See CONTEXT.md: Enclosure Note; ADR 0068.",
+      "type": "object",
+      "required": ["enclosure_id", "note"],
+      "additionalProperties": false,
+      "properties": {
+        "enclosure_id": { "type": "integer" },
+        "note": { "type": "string", "minLength": 1 },
+        "occurred_at": { "$ref": "#/$defs/local_occurred_at" }
+      }
+    },
+    "manual_reading_payload": {
+      "description": "See CONTEXT.md: Reading, Estimate when never what; ADR 0068. A hand-logged Reading for a Manual Sensor, in storage units (temperature in Celsius). values keys are sensor_reading columns, and only the metrics the user actually stated. Ingest rejects a Smart Sensor, or a metric that Sensor has no Target Range for.",
+      "type": "object",
+      "required": ["sensor_id", "values"],
+      "additionalProperties": false,
+      "properties": {
+        "sensor_id": { "type": "integer" },
+        "values": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": { "type": "number" },
+          "propertyNames": { "enum": ["temperature_c", "humidity_pct", "uvb_index", "ph", "alkalinity_dkh", "tds_ppm",
+                                      "nitrate_ppm", "specific_gravity", "salinity_ppm", "calcium_ppm", "magnesium_ppm",
+                                      "phosphate_ppm"] }
+        },
+        "occurred_at": { "$ref": "#/$defs/local_occurred_at" }
       }
     }
   }

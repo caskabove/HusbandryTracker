@@ -12,4 +12,5 @@ pytest>=8.0    # schemas/test_entity_schema.py — dev/test only, not used at ru
 pystray>=0.19  # tray/supervisor.py's tray icon (ADR 0015)
 Pillow>=10.0   # tray/supervisor.py's tray icon image — also a transitive pystray dep on Windows
 argon2-cffi>=23.1  # web/auth_queries.py's password hashing (ADR 0058; RHA-99) — prebuilt Windows wheels
+mcp>=2.3,<3  # plugins/husbandry_assistant/mcp_server.py (ADR 0068): the local MCP server a user's own AI Assistant starts
 httpx>=0.27    # tests/test_auth.py's starlette TestClient — dev/test only, not used at runtime
