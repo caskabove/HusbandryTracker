@@ -49,6 +49,20 @@ python tray\install.py
 See [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md) §2–3 for details, including how to run each
 component manually without the tray Supervisor.
 
+### Local PyInstaller builds from an Anaconda-based venv
+
+If your venv was created from Anaconda (for example `C:\ProgramData\anaconda3`), a local
+`pyinstaller packaging/husbandrytracker.spec` build warns that it could not resolve `ffi.dll`,
+`sqlite3.dll`, `liblzma.dll` and `LIBBZ2.dll`, and the built exes crash on import (`_ctypes`,
+`_sqlite3`). This is not an app bug: Anaconda keeps those DLLs in `anaconda3\Library\bin`, which
+PyInstaller does not search. CI builds (python.org Python 3.11 on `windows-latest`) are unaffected.
+
+For a local test build, either build from a venv made with python.org Python, or copy those four
+DLLs from `anaconda3\Library\bin` into the `dist` folder.
+
+Don't run a locally built Supervisor against a copy of real data: it starts the Tuya plugin, which
+can switch real plugs.
+
 ## Architecture
 
 Husbandry Tracker's domain language and design decisions are documented as they're made:
