@@ -345,6 +345,28 @@ def generate_assistant_key(user_id: int) -> str:
     return key
 
 
+def get_assistant_key_hash(user_id: int) -> str | None:
+    with get_connection() as conn:
+        row = conn.execute("SELECT assistant_key_hash FROM user WHERE id = ?", (user_id,)).fetchone()
+    return row["assistant_key_hash"] if row else None
+
+
+def assistant_key_owners() -> dict[str, str]:
+    """{key hash: username} for every account whose key works, so the Account page can say whose a
+    connection on this computer is (web/assistant_install.py)."""
+    with get_connection() as conn:
+        rows = conn.execute("SELECT username, assistant_key_hash FROM user WHERE assistant_key_hash IS NOT NULL "
+                            "AND is_active = 1").fetchall()
+    return {row["assistant_key_hash"]: row["username"] for row in rows}
+
+
+def restore_assistant_key(user_id: int, key_hash: str | None, created_at: str | None) -> None:
+    """Put back the key a failed Install replaced, so the old key works again."""
+    with get_connection() as conn:
+        conn.execute("UPDATE user SET assistant_key_hash = ?, assistant_key_created_at = ? WHERE id = ?",
+                     (key_hash, created_at, user_id))
+
+
 def remove_assistant_key(user_id: int) -> None:
     with get_connection() as conn:
         conn.execute("UPDATE user SET assistant_key_hash = NULL, assistant_key_created_at = NULL, "

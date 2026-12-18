@@ -355,6 +355,8 @@ body {
 .admin-table .kb-source-at { display: block; color: var(--text-muted); }
 /* Connect Your AI Assistant (Account page; RHA-139): the ready-to-paste setup. */
 .assistant-vendor { margin: 0.75rem 0; }
+/* Install on this computer (Account page; ADR 0070): one row per AI Assistant. */
+.assistant-install td { padding: 0.35rem 0.75rem 0.35rem 0; vertical-align: top; }
 /* Status Reports (Account page; RHA-135): a Report Time and its format side by side. */
 .report-time-row { display: flex; gap: 1rem; flex-wrap: wrap; }
 /* Phone alerts (Account page; RHA-136): the ntfy QR code beside its steps (web/phone_alerts.py draws it dark-on-white for scanning). */
