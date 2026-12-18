@@ -390,9 +390,13 @@ def find_duplicates(enclosure_id: int, care_kind: str, when: str | None = None,
         raise AssistantError(f"care_kind must be one of {', '.join(CARE_KINDS)}.")
     snap = load_snapshot()
     now = now or datetime.now()
-    enclosure = _enclosure(snap, enclosure_id)
-    target = parse_when(when, now) or now
-    interval = enclosure["care"][care_kind]["interval_days"]
+    _enclosure(snap, enclosure_id)
+    return _duplicates(snap, enclosure_id, care_kind, parse_when(when, now) or now, animal_id)
+
+
+def _duplicates(snap: dict, enclosure_id: int, care_kind: str, target: datetime,
+                animal_id: int | None = None) -> list[dict]:
+    interval = _enclosure(snap, enclosure_id)["care"][care_kind]["interval_days"]
     matches = []
     for row in [*snap["care_events"], *_pending_care_events()]:
         if row["enclosure_id"] != enclosure_id or row["kind"] != care_kind or not row["occurred_at"]:
@@ -403,6 +407,151 @@ def find_duplicates(enclosure_id: int, care_kind: str, when: str | None = None,
             matches.append({k: row.get(k) for k in ("id", "occurred_at", "animal_id", "food", "count",
                                                    "result", "note", "pending") if row.get(k) is not None})
     return matches
+
+
+# --- Day Spread (Reconcile) ----------------------------------------------------------------------
+
+# A spread is called "far off" the Care Interval when its average gap is under half of it or over
+# double it (see CONTEXT.md: Day Spread: mentioned gently, never refused).
+FAR_OFF_INTERVAL_LOW, FAR_OFF_INTERVAL_HIGH = 0.5, 2.0
+_SLOT_SPREAD = {1: ("afternoon",), 2: ("morning", "night"), 3: ("morning", "afternoon", "night")}
+
+
+def _place(points: list[float], count: int) -> list[float]:
+    """Spread `count` events through the gaps between sorted `points` (the outer two are bounds,
+    any between are pinned dates). Each event goes where it leaves the widest spacing; within a
+    gap that got k events they divide it into k + 1 equal parts."""
+    gaps = [[points[i], points[i + 1], 0] for i in range(len(points) - 1)]
+    for _ in range(count):
+        widest = max(gaps, key=lambda g: (g[1] - g[0]) / (g[2] + 1))
+        widest[2] += 1
+    placed = []
+    for low, high, k in gaps:
+        placed += [low + (high - low) * j / (k + 1) for j in range(1, k + 1)]
+    return placed
+
+
+def _last_logged(snap: dict, enclosure_id: int, care_kind: str, animal_id: int | None) -> datetime | None:
+    times = [_parse_stored(row["occurred_at"]) for row in [*snap["care_events"], *_pending_care_events()]
+             if row["enclosure_id"] == enclosure_id and row["kind"] == care_kind and row["occurred_at"]
+             and (animal_id is None or row.get("animal_id") in (None, animal_id))]
+    return max(times, default=None)
+
+
+def spread_dates(count: int, enclosure_id: int | None = None, care_kind: str | None = None,
+                 animal_id: int | None = None, pinned: list[str] | None = None,
+                 span_from: str | None = None, span_to: str | None = None,
+                 include_today: bool = False, now: datetime | None = None) -> dict:
+    """Day Spread (see CONTEXT.md): proposed `when`s for `count` events the user can't date,
+    around any `pinned` ones they did date. Writes nothing; the result is for the review.
+
+    - With care_kind and no span: between the last same-kind Care Event and today, divided into
+      count + 1 parts (pins split it further). With none logged, spaced back from today at the
+      Care Interval.
+    - With span_from/span_to ("last week", inclusive "YYYY-MM-DD"): spread inside it, so one
+      event lands at its middle. Required for anything that isn't a Care Event (a Reading, a
+      weight, a shed, a note), which has no Care Interval or last event to go by.
+    - Never on today unless include_today. Each estimate lands at Afternoon; several on one day
+      follow Slot Spread, and more than 3 on one day is refused (ask the user).
+    Each Care Event entry carries any duplicates found, as find_duplicates would report them."""
+    snap = load_snapshot()
+    now = now or datetime.now()
+    today = now.date()
+    pinned = pinned or []
+    if count < 0 or (count == 0 and not pinned):
+        raise AssistantError("count is how many undated events to place; give at least one.")
+    if care_kind is not None:
+        if care_kind not in CARE_KINDS:
+            raise AssistantError(f"care_kind must be one of {', '.join(CARE_KINDS)}.")
+        if enclosure_id is None:
+            raise AssistantError("A Care Event needs its enclosure_id.")
+        enclosure = _enclosure(snap, enclosure_id)
+        interval = enclosure["care"][care_kind]["interval_days"]
+    else:
+        interval = None
+    pins = [parse_when(p, now) or now for p in pinned]
+    end = today.toordinal() + (1 if include_today else 0)  # exclusive
+    if span_from or span_to:
+        if not (span_from and span_to):
+            raise AssistantError("Give both span_from and span_to (\"YYYY-MM-DD\", inclusive).")
+        try:
+            first, last = date.fromisoformat(span_from), date.fromisoformat(span_to)
+        except ValueError:
+            raise AssistantError("span_from and span_to must be \"YYYY-MM-DD\".") from None
+        if first > last:
+            first, last = last, first
+        if first > today:
+            raise AssistantError("That span is in the future. Only care that already happened can be logged.")
+        low, high = first.toordinal() - 1, min(last.toordinal() + 1, end)
+        basis = f"spread evenly through {first.isoformat()} to {date.fromordinal(high - 1).isoformat()}"
+    elif care_kind is None:
+        raise AssistantError("Without a Care Interval or a last entry to go by, give the span the user "
+                             "means (span_from/span_to), or ask them for the days.")
+    else:
+        last_at = _last_logged(snap, enclosure_id, care_kind, animal_id)
+        if last_at is not None:
+            low, high = last_at.date().toordinal(), end
+            basis = (f"spread evenly between the last {care_kind.replace('_', '-')} logged "
+                     f"({_fmt(last_at)}) and today")
+        else:
+            high = end
+            low = high - (count + 1) * interval
+            if pins:
+                low = min(low, min(p.date().toordinal() for p in pins) - interval)
+            basis = (f"no {care_kind.replace('_', '-')} is logged yet, so these are spaced back from today "
+                     f"every {interval} day{'s' if interval != 1 else ''} (the Care Interval). Tell the user so.")
+    if high - low < 2 and count:
+        raise AssistantError("There's no day left to place these on (it would be today or the day of the last "
+                             "entry). Ask the user which days they were.")
+
+    pin_days = sorted({p.date().toordinal() for p in pins if low < p.date().toordinal() < high})
+    placed_days = [min(max(int(x + 0.5), low + 1), high - 1) for x in _place([low, *pin_days, high], count)]
+
+    # Slots: a day with only estimates follows Slot Spread; estimates sharing a day with a pinned
+    # entry take the slots it left free.
+    by_day: dict[int, int] = {}
+    for d in placed_days:
+        by_day[d] = by_day.get(d, 0) + 1
+    entries = []
+    for p in pins:
+        entries.append({"when": _fmt(p), "estimated": False, "at": p})
+    for day, k in sorted(by_day.items()):
+        taken = {period_slot_for_hour(p.hour) for p in pins if p.date().toordinal() == day}
+        if k + len(taken) > 3:
+            raise AssistantError(
+                f"That would put {k + len(taken)} on {date.fromordinal(day).isoformat()}, more than one per "
+                "Period Slot. Ask the user which days or times they were.")
+        slots = _SLOT_SPREAD[k] if not taken else [s for s in ("afternoon", "morning", "night") if s not in taken][:k]
+        for slot in slots:
+            at = datetime.combine(date.fromordinal(day), datetime.min.time()).replace(hour=PERIOD_SLOT_ANCHOR_HOURS[slot])
+            if at > now:
+                raise AssistantError(f"An estimate would land on {date.fromordinal(day).isoformat()} {slot}, which "
+                                     "hasn't happened yet. Ask the user for the times.")
+            entries.append({"when": f"{at.date().isoformat()} {slot}", "estimated": True, "at": at})
+    entries.sort(key=lambda e: e["at"])
+
+    result_entries = []
+    for n, entry in enumerate(entries, 1):
+        item = {"n": n, "when": entry["when"], "estimated": entry["estimated"]}
+        if care_kind is not None:
+            dupes = _duplicates(snap, enclosure_id, care_kind, entry["at"], animal_id)
+            if dupes:
+                item["possible_duplicates"] = dupes
+        result_entries.append(item)
+
+    result = {"entries": result_entries, "basis": basis}
+    if interval and len(entries) >= 1 and care_kind is not None:
+        times = [e["at"] for e in entries]
+        last_at = _last_logged(snap, enclosure_id, care_kind, animal_id)
+        if last_at is not None and last_at < times[0]:
+            times.insert(0, last_at)
+        if len(times) >= 2:
+            average = (times[-1] - times[0]).total_seconds() / 86400 / (len(times) - 1)
+            if average < interval * FAR_OFF_INTERVAL_LOW or average > interval * FAR_OFF_INTERVAL_HIGH:
+                result["interval_note"] = (
+                    f"These average about {average:.1f} days apart, against a Care Interval of {interval} "
+                    "days. Mention it gently in case a number or day is off; don't refuse.")
+    return result
 
 
 # --- writes --------------------------------------------------------------------------------------

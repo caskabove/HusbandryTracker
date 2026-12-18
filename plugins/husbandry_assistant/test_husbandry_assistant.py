@@ -360,7 +360,94 @@ def test_mcp_server_lists_tools_and_turns_assistant_errors_into_tool_errors(worl
     from plugins.husbandry_assistant import mcp_server
 
     names = {tool.name for tool in asyncio.run(mcp_server.server.list_tools())}
-    assert {"find", "overview", "care_status", "history", "sensor_readings", "find_duplicates",
+    assert {"find", "overview", "care_status", "history", "sensor_readings", "spread_dates", "find_duplicates",
             "knowledge_base_lookup", "log_care_event", "log_animal_entry", "log_shed", "log_enclosure_note", "log_reading"} <= names
     with pytest.raises(ToolError, match="confirmed=true"):
         mcp_server.log_enclosure_note(world["enclosure_id"], "x", confirmed=False)
+
+
+# --- Reconcile: Day Spread (RHA-142) -------------------------------------------------------------
+
+def _evening() -> datetime:
+    return datetime.now().replace(hour=18, minute=0, second=0, microsecond=0)
+
+
+def _day(offset: int) -> str:
+    return (_evening() + timedelta(days=offset)).date().isoformat()
+
+
+def _care(world, kind: str, offset: int, hour: int = 14) -> None:
+    at = (_evening() + timedelta(days=offset)).replace(hour=hour).strftime("%Y-%m-%d %H:%M:%S")
+    world["conn"].execute("INSERT INTO care_event (enclosure_id, kind, occurred_at) VALUES (?, ?, ?)",
+                          (world["enclosure_id"], kind, at))
+    world["conn"].commit()
+    _export_husbandry_assistant_registry()
+
+
+def _whens(result: dict) -> list[tuple[str, bool]]:
+    return [(e["when"], e["estimated"]) for e in result["entries"]]
+
+
+def test_spread_divides_span_since_last_logged_into_count_plus_one(world) -> None:
+    _care(world, "watering", -10)
+    result = core.spread_dates(4, world["enclosure_id"], "watering", now=_evening())
+    assert _whens(result) == [(f"{_day(d)} afternoon", True) for d in (-8, -6, -4, -2)]
+    assert "last watering logged" in result["basis"]
+    assert "interval_note" not in result  # every 2 days against a 3-day interval: close enough
+
+
+def test_spread_fills_around_pinned_dates(world) -> None:
+    _care(world, "feeding", -14)
+    result = core.spread_dates(1, world["enclosure_id"], "feeding", pinned=[_day(-3)], now=_evening())
+    # The 11-day gap before the pin is wider than the 3 days after it, so the estimate goes there.
+    assert _whens(result) == [(f"{_day(-8)} afternoon", True), (f"{_day(-3)} 14:00", False)]
+
+
+def test_spread_with_nothing_logged_steps_back_at_care_interval(world) -> None:
+    result = core.spread_dates(2, world["enclosure_id"], "watering", now=_evening())
+    assert _whens(result) == [(f"{_day(-6)} afternoon", True), (f"{_day(-3)} afternoon", True)]
+    assert "no watering is logged yet" in result["basis"]
+
+
+def test_fuzzy_span_lands_one_event_at_its_middle_and_works_for_readings(world) -> None:
+    result = core.spread_dates(1, span_from=_day(-13), span_to=_day(-7), now=_evening())
+    assert _whens(result) == [(f"{_day(-10)} afternoon", True)]
+    with pytest.raises(core.AssistantError, match="span"):
+        core.spread_dates(2, now=_evening())  # not a Care Event, no span: nothing to go by
+
+
+def test_spread_never_lands_on_today_unless_asked(world) -> None:
+    _care(world, "watering", -1)
+    with pytest.raises(core.AssistantError, match="no day left"):
+        core.spread_dates(1, world["enclosure_id"], "watering", now=_evening())
+    result = core.spread_dates(1, world["enclosure_id"], "watering", include_today=True, now=_evening())
+    assert _whens(result) == [(f"{_day(0)} afternoon", True)]
+
+
+def test_crowded_day_uses_slot_spread_and_more_than_three_is_refused(world) -> None:
+    _care(world, "watering", -2)
+    result = core.spread_dates(3, world["enclosure_id"], "watering", now=_evening())
+    assert [e["when"] for e in result["entries"]] == [f"{_day(-1)} {s}" for s in ("morning", "afternoon", "night")]
+    with pytest.raises(core.AssistantError, match="more than one per Period Slot"):
+        core.spread_dates(4, world["enclosure_id"], "watering", now=_evening())
+
+
+def test_spread_flags_duplicates_and_far_off_interval(world) -> None:
+    _care(world, "feeding", -30)
+    _care(world, "watering", -5)
+    span = core.spread_dates(1, world["enclosure_id"], "watering", span_from=_day(-6), span_to=_day(-4),
+                             now=_evening())
+    assert span["entries"][0]["possible_duplicates"][0]["occurred_at"].startswith(_day(-5))
+    lonely = core.spread_dates(1, world["enclosure_id"], "feeding", now=_evening())
+    assert lonely["entries"][0]["when"] == f"{_day(-15)} afternoon"
+    assert "Care Interval of 7" in lonely["interval_note"]  # ~15 days apart: mentioned, not refused
+
+
+def test_spread_estimate_round_trips_through_log_care_event(world) -> None:
+    _care(world, "watering", -10)
+    when = core.spread_dates(1, world["enclosure_id"], "watering")["entries"][0]["when"]
+    core.log_care_event(world["enclosure_id"], "watering", confirmed=True, when=when)
+    _drain()
+    stored = world["conn"].execute(
+        "SELECT occurred_at FROM care_event WHERE kind = 'watering' ORDER BY occurred_at DESC LIMIT 1").fetchone()
+    assert stored["occurred_at"].startswith(when.split()[0] + " 14:00")

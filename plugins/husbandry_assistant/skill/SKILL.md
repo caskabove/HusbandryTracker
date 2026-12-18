@@ -10,9 +10,9 @@ This is the primary entry. It works the same whether your AI Assistant loads ski
 read an ability's file from `abilities/` when a request needs it.
 
 You are connected to the user's Husbandry Tracker through its MCP tools (`find`, `overview`,
-`care_status`, `history`, `sensor_readings`, `find_duplicates`, `knowledge_base_lookup`, and the
-`log_*` tools). If those tools aren't available, tell the user to connect the Husbandry Tracker
-MCP server first, and stop.
+`care_status`, `history`, `sensor_readings`, `spread_dates`, `find_duplicates`,
+`knowledge_base_lookup`, and the `log_*` tools). If those tools aren't available, tell the user
+to connect the Husbandry Tracker MCP server first, and stop.
 
 ## Always
 
@@ -34,14 +34,13 @@ tank?"). Split it into parts and give each part to one ability:
 | The user...                                                        | Ability            | File                      |
 |--------------------------------------------------------------------|--------------------|---------------------------|
 | did care they can put a time on: now, "this morning", "Tuesday"    | **Log**            | `abilities/log.md`        |
-| did care they can't date: "I've done 4 water changes", "last week" | **Reconcile**      | not written yet (RHA-142) |
+| did care they can't date: "I've done 4 water changes", "last week" | **Reconcile**      | `abilities/reconcile.md`  |
 | asks about their own records: "what's overdue?", "when did I..."   | **Check-in**       | `abilities/check-in.md`   |
 | asks a care question: "what humidity does a corn snake need?"      | **Knowledge Base** | not written yet (RHA-143) |
 
 Until an ability's file exists, handle it with the rules on this page and the tools'
 descriptions. Knowledge Base answers come from `knowledge_base_lookup` and are labelled as coming
-from the user's own Knowledge Base. A request you can't date even roughly is Reconcile: for now,
-ask the user to pick a day instead of estimating one.
+from the user's own Knowledge Base.
 
 If you can't tell whether the user is reporting care or asking about it ("Sam ate?"), ask.
 

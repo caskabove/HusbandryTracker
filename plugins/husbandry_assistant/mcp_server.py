@@ -41,7 +41,9 @@ queue new entries. Rules that always apply:
   (= afternoon). Local time. Never the future.
 - Several of one kind on one day with no times ("fed the fish 3 times today"): 1 -> afternoon,
   2 -> morning + night, 3 -> morning, afternoon + night. More than 3: ask for the times.
-- Care the user can't date at all: ask them for a day; don't invent one.
+- Care the user can't pin to a day ("4 water changes", "sometime last week"): get the days from
+  spread_dates, never work them out yourself. Show every estimate marked as estimated, as a
+  numbered list the user can change ("move 3 to Tuesday", "drop 2"), before logging anything.
 - Questions about their records ("what's overdue?", "when did I last feed Sam?", "how warm has
   the tub been?") are answered from care_status, history and sensor_readings, never from memory,
   and never write anything. Overdue means the tool's status says red; don't work it out yourself.
@@ -50,7 +52,7 @@ queue new entries. Rules that always apply:
   already on the Dashboard.
 """
 
-server = MCPServer(name="Husbandry Tracker", instructions=INSTRUCTIONS, version="0.3.0")
+server = MCPServer(name="Husbandry Tracker", instructions=INSTRUCTIONS, version="0.4.0")
 
 _READ = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
 _WRITE = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False)
@@ -113,6 +115,23 @@ def sensor_readings(enclosure_id: int | None = None, sensor_id: int | None = Non
     (the Dashboard's rule). For an Enclosure, its own Sensors (or the Room Sensor standing in for
     them); or one Sensor; or, with neither, every Sensor. Covers Smart and Manual Sensors."""
     return core.sensor_readings(enclosure_id, sensor_id, days)
+
+
+@_tool(_READ)
+def spread_dates(count: int, enclosure_id: int | None = None, care_kind: CareKind | None = None,
+                 animal_id: int | None = None, pinned: list[str] | None = None,
+                 span_from: str | None = None, span_to: str | None = None,
+                 include_today: bool = False) -> dict:
+    """Estimated days for care the user can't date (Day Spread). `count` is how many UNDATED events
+    to place; `pinned` holds any they did date (same `when` forms as log_*), which the estimates
+    fill around. For a Care Event, give enclosure_id + care_kind (+ animal_id for one Animal's
+    Feeding): estimates fall between the last one logged and today. For a fuzzy span ("last week")
+    or anything that isn't a Care Event (a Reading, weight, shed, note), give span_from/span_to
+    (inclusive "YYYY-MM-DD"). Never lands on today unless include_today. Writes nothing; each
+    entry lists possible duplicates, and `interval_note` says if the spacing is far off the Care
+    Interval."""
+    return core.spread_dates(count, enclosure_id, care_kind, animal_id, pinned, span_from, span_to,
+                             include_today)
 
 
 @_tool(_READ)

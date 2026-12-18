@@ -514,6 +514,11 @@ Tracker never runs an AI of its own, and nothing is shared until you turn this o
 - **It never makes up numbers.** It may work out *when* something happened ("yesterday" lands at
   Afternoon; "fed the fish twice today" becomes Morning and Night), but every food, weight or
   reading comes from you.
+- **Catching up after a few days.** "I've done 4 water changes since I last logged one" or "fed
+  Sam sometime last week" works too. The assistant spreads them evenly since the last one you
+  logged (never onto today unless you say so), marks every day it estimated, and lets you fix
+  any ("move 3 to Tuesday", "drop 2") before anything is logged. It also checks for ones you
+  already entered in the app, so nothing is logged twice.
 - **Ask it about your records, too.** "What's overdue?", "When did I last feed Sam?", "Has Sam
   refused food lately?" or "How warm has the tub been this week?" Asking never logs anything.
   Overdue and due-soon follow the same colors as your Dashboard, so the assistant and the app
