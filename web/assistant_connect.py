@@ -1,0 +1,96 @@
+"""Connect Your AI Assistant (see CONTEXT.md: Connect Your AI Assistant, Assistant Key; ADR 0068,
+ADR 0069; RHA-139): what the Account page hands a keeper to hook their own AI Assistant up to the
+Husbandry Assistant.
+
+For each AI Assistant on the list: a few short steps, and the connection setup to paste, with the
+keeper's Assistant Key already filled in. Husbandry Tracker never edits another app's settings
+files itself. Adding an AI Assistant means adding one entry to vendors().
+
+The skill bundle is the Husbandry Assistant's skill folder, zipped as a `husbandry-assistant/`
+folder, which is the shape both Claude Desktop's skill upload and Claude Code's skills folder take.
+"""
+from __future__ import annotations
+
+import io
+import json
+import subprocess
+import sys
+import zipfile
+from pathlib import Path
+
+from app_paths import APP_ROOT
+from assistant_keys import ENV_VAR
+
+SERVER_NAME = "husbandry-tracker"
+SKILL_DIR = APP_ROOT / "plugins" / "husbandry_assistant" / "skill"
+SKILL_FOLDER_NAME = "husbandry-assistant"
+# The installed build's MCP server (packaging/husbandrytracker.spec).
+FROZEN_SERVER_EXE = "HusbandryTrackerAssistant.exe"
+
+
+def server_command() -> list[str]:
+    """How an AI Assistant starts the MCP server on this computer: the installed build's own exe,
+    or, running from source, the checkout's Python with mcp_server.py."""
+    if getattr(sys, "frozen", False):
+        return [str(APP_ROOT / FROZEN_SERVER_EXE)]
+    venv_python = APP_ROOT / ".venv" / "Scripts" / "python.exe"
+    python = venv_python if venv_python.exists() else Path(sys.executable)
+    return [str(python), str(APP_ROOT / "plugins" / "husbandry_assistant" / "mcp_server.py")]
+
+
+def _claude_desktop(key: str) -> dict:
+    command = server_command()
+    config = {"mcpServers": {SERVER_NAME: {"command": command[0], "args": command[1:], "env": {ENV_VAR: key}}}}
+    return {
+        "key": "claude_desktop",
+        "label": "Claude Desktop",
+        "steps": [
+            "Download the skill bundle below. In Claude Desktop, open Settings, then Capabilities, and "
+            "upload it under Skills.",
+            "In Claude Desktop, open Settings, then Developer, then Edit Config. Paste the setup below "
+            "into claude_desktop_config.json. If the file already has an \"mcpServers\" section, add "
+            f"just the \"{SERVER_NAME}\" entry inside it.",
+            "Quit Claude Desktop completely and open it again.",
+            "Ask it \"what's overdue?\". When it answers, Last used on this page fills in.",
+        ],
+        "setup_label": "claude_desktop_config.json",
+        "setup": json.dumps(config, indent=2),
+    }
+
+
+def _claude_code(key: str) -> dict:
+    command = server_command()
+    line = (f"claude mcp add {SERVER_NAME} --scope user -e {ENV_VAR}={key} -- "
+            + subprocess.list2cmdline(command))
+    return {
+        "key": "claude_code",
+        "label": "Claude Code",
+        "steps": [
+            "Download the skill bundle below and unzip it into the skills folder in your user folder, "
+            f"so you end up with .claude\\skills\\{SKILL_FOLDER_NAME}\\SKILL.md.",
+            "Run the command below once, in a Command Prompt.",
+            "Start Claude Code and ask \"what's overdue?\". When it answers, Last used on this page "
+            "fills in.",
+        ],
+        "setup_label": "Command Prompt",
+        "setup": line,
+    }
+
+
+def vendors(key: str) -> list[dict]:
+    """Every AI Assistant on the list, with its steps and its setup for this key."""
+    return [_claude_desktop(key), _claude_code(key)]
+
+
+def vendor_labels() -> list[str]:
+    return [v["label"] for v in vendors("")]
+
+
+def skill_bundle() -> bytes:
+    """The skill folder as a zip holding one husbandry-assistant/ folder."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as bundle:
+        for path in sorted(SKILL_DIR.rglob("*")):
+            if path.is_file() and "__pycache__" not in path.parts:
+                bundle.write(path, f"{SKILL_FOLDER_NAME}/{path.relative_to(SKILL_DIR).as_posix()}")
+    return buffer.getvalue()

@@ -108,14 +108,17 @@ def test_skill_log_event_roundtrip(json_dirs, temp_db) -> None:
 
 def test_skill_care_event_roundtrip(json_dirs, temp_db, active_plugins_path) -> None:
     write_active_plugins(["husbandry_assistant"])
+    temp_db.execute("INSERT INTO user (username, password_hash, role, assistant_key_hash) VALUES ('admin', 'x', 'admin', ?)",
+                    ("b" * 64,))
     temp_db.execute("INSERT INTO enclosure (name) VALUES ('Snake Rack 3')")
     temp_db.commit()
     enclosure_id = temp_db.execute("SELECT id FROM enclosure WHERE name = 'Snake Rack 3'").fetchone()["id"]
 
     # 1. The Husbandry Assistant reports a Care Event Plugin Event the same way a Plugin reports any other
-    #    kind — enclosure_id already resolved from its own Registry export, not a raw name.
+    #    kind — enclosure_id already resolved from its own Registry export, not a raw name — plus the
+    #    hash of the Assistant Key it connected with (ADR 0069).
     write_event("husbandry_assistant", f"enclosure:{enclosure_id}", "care_event",
-                {"enclosure_id": enclosure_id, "care_kind": "watering"})
+                {"enclosure_id": enclosure_id, "care_kind": "watering"}, assistant_key_hash="b" * 64)
 
     # 2. Ingest drains the Inbox and writes a real care_event row.
     _drain_inbox(_load_validator())
@@ -126,3 +129,6 @@ def test_skill_care_event_roundtrip(json_dirs, temp_db, active_plugins_path) -> 
     assert row is not None
     assert row["kind"] == "watering"
     assert row["animal_id"] is None
+    # Logged as the key's account, via the AI Assistant.
+    logged = temp_db.execute("SELECT logged_by_user_id, logged_via FROM care_event").fetchone()
+    assert logged["logged_via"] == "assistant" and logged["logged_by_user_id"] is not None

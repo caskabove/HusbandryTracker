@@ -20,7 +20,8 @@ from web import genetics_queries as genq
 from web import lineage_queries as linq
 from web import image_storage as img
 from web.outbox import write_command
-from web.ownership import current_user_id, default_owner_id, logged_by_sql, scope_sql, visible_scope
+from web.ownership import (current_logged_via, current_user_id, default_owner_id, logged_by_sql, scope_sql,
+                           visible_scope)
 from web.status import nearest_target_time
 from web.queries import (
     ANIMAL_CONDITION_LABELS, ANIMAL_CONDITIONS, ANIMAL_SEXES, CARE_EVENT_KINDS, FEEDING_RESULT_LABELS, FEEDING_RESULTS,
@@ -382,8 +383,9 @@ def log_enclosure_note(enclosure_id: int, note: str, occurred_at: str | None = N
     occurred_at = _normalize_datetime_local(occurred_at)
     with get_connection() as conn:
         conn.execute(
-            "INSERT INTO enclosure_note (enclosure_id, note, occurred_at, logged_by_user_id) VALUES (?, ?, ?, ?)",
-            (enclosure_id, note.strip(), occurred_at, current_user_id()),
+            "INSERT INTO enclosure_note (enclosure_id, note, occurred_at, logged_by_user_id, logged_via) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (enclosure_id, note.strip(), occurred_at, current_user_id(), current_logged_via()),
         )
 
 
@@ -855,8 +857,8 @@ def list_animal_logs(animal_id: int, limit: int = 20) -> list[dict]:
 
 def _insert_animal_log(animal_id: int, occurred_at: str | None, **fields) -> None:
     occurred_at = _normalize_datetime_local(occurred_at)
-    columns = [*fields.keys(), "occurred_at", "logged_by_user_id"]
-    values = [*fields.values(), occurred_at, current_user_id()]
+    columns = [*fields.keys(), "occurred_at", "logged_by_user_id", "logged_via"]
+    values = [*fields.values(), occurred_at, current_user_id(), current_logged_via()]
     placeholders = ", ".join("?" for _ in columns)
     with get_connection() as conn:
         conn.execute(
@@ -942,9 +944,11 @@ def create_shed_log(animal_id: int, completeness: str, stuck_locations: list[str
     occurred_at = _normalize_datetime_local(occurred_at)
     with get_connection() as conn:
         conn.execute(
-            """INSERT INTO shed_log (animal_id, completeness, stuck_locations, note, occurred_at, logged_by_user_id)
-               VALUES (?, ?, ?, ?, ?, ?)""",
-            (animal_id, completeness, joined_locations, note or None, occurred_at, current_user_id()),
+            """INSERT INTO shed_log (animal_id, completeness, stuck_locations, note, occurred_at, logged_by_user_id,
+                                    logged_via)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (animal_id, completeness, joined_locations, note or None, occurred_at, current_user_id(),
+             current_logged_via()),
         )
 
 

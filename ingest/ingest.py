@@ -40,6 +40,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import jsonschema
 
 from active_plugins import read_active_plugins
+from assistant_keys import KEY_ROLES
 from app_paths import APP_ROOT
 from retired_plugins import migrate_retired_plugins, successor
 from db.db import backup_database, get_connection, init_db
@@ -53,6 +54,7 @@ from web.admin_queries import (
     log_enclosure_note,
     log_feeding,
 )
+from web import ownership
 from web import species_kb_queries as skq
 from web.image_storage import IMAGES_DIR
 from web.queries import log_care_event, log_reading
@@ -64,7 +66,8 @@ SCHEMA_PATH = APP_ROOT / "schemas" / "plugin_event.schema.json"
 # The Skill-written kinds (care_event onward) carry a specific, human-confirmed action, so each one
 # quarantines rather than silently dropping when it can't be applied — see _apply_event.
 SKILL_EVENT_KINDS = ["care_event", "animal_log", "shed_log", "enclosure_note", "manual_reading", "kb_update"]
-EVENT_KINDS = ["sensor_reading", "plug_state", "plug_telemetry", "log", *SKILL_EVENT_KINDS]
+# The Husbandry Assistant's "I'm in use" sign, for its Assistant Key's "last used" (ADR 0069).
+EVENT_KINDS = ["sensor_reading", "plug_state", "plug_telemetry", "log", *SKILL_EVENT_KINDS, "assistant_seen"]
 
 # How far back the Husbandry Assistant's Registry export reaches for history (see
 # _export_husbandry_assistant_registry). Long enough for a once-a-week keeper's Reconcile and for
@@ -303,6 +306,13 @@ def _export_husbandry_assistant_registry() -> None:
 
         sensors, reading_days = _assistant_sensors(conn)
 
+        # Only hashes, and only of keys an active Admin or Keeper holds: the MCP server checks a key
+        # against these and scopes everything to that account (ADR 0069).
+        assistant_keys = [dict(row) for row in conn.execute(
+            f"SELECT assistant_key_hash AS key_hash, id AS user_id, username, role FROM user "
+            f"WHERE assistant_key_hash IS NOT NULL AND is_active = 1 "
+            f"AND role IN ({', '.join('?' for _ in KEY_ROLES)})", KEY_ROLES)]
+
         knowledge_base = {}
         for category in PROFILE_CATEGORIES:
             columns = ["profile_key", "common_name", "scientific_name", *(f.column for f in category.fields), "notes",
@@ -332,6 +342,7 @@ def _export_husbandry_assistant_registry() -> None:
         "reading_days": reading_days,
         "reading_days_covered": ASSISTANT_READING_DAYS,
         "knowledge_base": knowledge_base,
+        "assistant_keys": assistant_keys,
     })
 
 
@@ -447,7 +458,75 @@ def _quarantine(path: Path, reason: str) -> None:
     path.replace(dest_dir / path.name)
 
 
+ASSISTANT_PLUGIN = "husbandry_assistant"
+
+
+def _assistant_account(event: dict) -> dict:
+    """The active Admin or Keeper whose Assistant Key wrote this Husbandry Assistant event (see
+    CONTEXT.md: Assistant Key; ADR 0069), checked again here because the key may have been
+    regenerated, or the account disabled, since the MCP server checked it. Also checks that account
+    may change the record the event names. Raises ValueError (quarantine) otherwise."""
+    key_hash = event.get("assistant_key_hash")
+    if not key_hash:
+        raise ValueError("this Husbandry Assistant event carries no Assistant Key (it was written before "
+                         "Assistant Keys, or by hand); connect the AI Assistant with a key from the Account page")
+    with get_connection() as conn:
+        row = conn.execute(
+            f"SELECT * FROM user WHERE assistant_key_hash = ? AND is_active = 1 "
+            f"AND role IN ({', '.join('?' for _ in KEY_ROLES)})", (key_hash, *KEY_ROLES)).fetchone()
+    if row is None:
+        raise ValueError("its Assistant Key is no longer valid (regenerated or removed, or the account was "
+                         "disabled)")
+    user = dict(row)
+    kind, payload = event["kind"], event["payload"]
+    if kind == "kb_update" and user["role"] != "admin":
+        raise ValueError(f"only the Admin may change the Knowledge Base ({user['username']} is a Keeper)")
+    record = None
+    if kind in ("care_event", "enclosure_note"):
+        record = ("enclosure", payload["enclosure_id"])
+    elif kind in ("animal_log", "shed_log"):
+        record = ("animal", payload["animal_id"])
+    elif kind == "manual_reading":
+        record = ("sensor", payload["sensor_id"])
+    if record is not None and user["role"] != "admin":
+        found = ownership.owners_of(*record)
+        # A missing record falls through to the kind's own "does not exist" check.
+        if found is not None and (found[1] or user["id"] not in found[0]):
+            raise ValueError(f"{user['username']} may not change {record[0]} {record[1]}: it isn't theirs")
+    return user
+
+
+def _touch_assistant_key(user_id: int) -> None:
+    with get_connection() as conn:
+        conn.execute("UPDATE user SET assistant_key_last_used_at = ? WHERE id = ?",
+                     (datetime.now().strftime("%Y-%m-%d %H:%M:%S"), user_id))
+
+
 def _apply_event(event: dict) -> None:
+    """See _apply_plugin_event. A Husbandry Assistant event is first checked against its Assistant
+    Key, then applied as that account (logged_by_user_id is theirs, logged_via 'assistant'), and
+    the key's "last used" moves on (ADR 0069). An `assistant_seen` event does only the last part:
+    the MCP server's sign that it's in use, even when nothing is logged."""
+    if event["plugin"] != ASSISTANT_PLUGIN or event["kind"] not in (*SKILL_EVENT_KINDS, "assistant_seen"):
+        _apply_plugin_event(event)
+        return
+    try:
+        user = _assistant_account(event)
+    except ValueError:
+        if event["kind"] == "assistant_seen":
+            return  # nothing to keep: a stale key's "in use" sign is just dropped
+        raise
+    if event["kind"] != "assistant_seen":
+        viewer, via = ownership.set_viewer(user), ownership.set_logged_via("assistant")
+        try:
+            _apply_plugin_event(event)
+        finally:
+            ownership.reset_logged_via(via)
+            ownership.reset_viewer(viewer)
+    _touch_assistant_key(user["id"])
+
+
+def _apply_plugin_event(event: dict) -> None:
     """Writes the event's DB row(s) in one short-lived connection, closes it, THEN evaluates Alert
     Conditions — each alerts.py function opens its own connection (see ingest/alerts.py), and this
     app's non-WAL journal mode (ADR 0002) means a same-process connection can't stay open while

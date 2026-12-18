@@ -12,6 +12,7 @@ from starlette.requests import Request
 
 import db.db as db_module
 from db.migrate import run_migrations
+from db.migrations import LATEST_VERSION
 from db.migrations.m0039_kb_source import BUILT_IN_PROFILE_KEYS, SEED_SOURCE
 from web import admin as admin_routes
 from web import species_kb_queries as skq
@@ -51,7 +52,7 @@ def test_migration_39_gives_existing_rows_a_source(tmp_path: Path, monkeypatch):
     conn.commit()
     conn.close()
 
-    assert run_migrations() == 1
+    assert run_migrations() == LATEST_VERSION - 38
     conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row
     assert _corn(conn)["source"] == SEED_SOURCE

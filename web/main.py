@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import markdown
 from fastapi import FastAPI, Form, HTTPException, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -43,6 +43,7 @@ from web.login import router as login_router
 from web.queries import CARE_EVENT_KINDS, assign_enclosure_room, get_dashboard_data, log_reading, reorder_rooms
 from web.setup import router as setup_router
 from web.status import care_interval_status, target_range_status
+from web import assistant_connect
 from web import auth_queries as auth_q
 from web.theme import DEFAULT_SWATCH, THEMES, install as install_theme, theme_for_request
 
@@ -180,24 +181,81 @@ def old_settings_page():
     return RedirectResponse(url="/account", status_code=301)
 
 
-@app.get("/account")
-def account_page(request: Request, notice: str | None = None, error: str | None = None):
+def _account_response(request: Request, notice: str | None = None, error: str | None = None,
+                      new_assistant_key: str | None = None):
     user = getattr(request.state, "user", None)
     # The keeper's own Guest Account card (CONTEXT.md: Guest Account; RHA-133); a guest itself
     # sees only its Theme.
     guest = auth_q.get_guest_account(user["id"]) if user and user["role"] != "guest" else None
     settings_row = get_settings() if guest is not None else None
+    # Connect Your AI Assistant (CONTEXT.md; ADR 0069; RHA-139): the Admin and Keepers, once the
+    # Admin has activated the Husbandry Assistant.
+    assistant = None
+    if guest is not None and is_plugin_active(ASSISTANT_PLUGIN):
+        assistant = {**auth_q.get_assistant_key_info(user["id"]),
+                     "vendor_labels": assistant_connect.vendor_labels(),
+                     "vendors": assistant_connect.vendors(new_assistant_key) if new_assistant_key else None,
+                     "new_key": new_assistant_key}
     return templates.TemplateResponse(request, "account.html", {
         "guest": guest,
         # Alerts card (RHA-134): the viewer's own topic, shown to the Admin and Keepers only.
         "alerts_user": auth_q.get_user_by_id(user["id"]) if guest is not None else None,
         "ntfy_server_url": settings_row["ntfy_server_url"] if settings_row else None,
+        "assistant": assistant,
         "themes": THEMES,
         "default_swatch": DEFAULT_SWATCH,
         "current_theme": theme_for_request(request),
         "notice": notice,
         "error": error,
     })
+
+
+@app.get("/account")
+def account_page(request: Request, notice: str | None = None, error: str | None = None):
+    return _account_response(request, notice, error)
+
+
+ASSISTANT_PLUGIN = "husbandry_assistant"
+
+
+def _assistant_available(request: Request) -> None:
+    """A guest can't reach these at all (web/auth.py's allow-list); this covers the Plugin being off."""
+    if not is_plugin_active(ASSISTANT_PLUGIN):
+        raise HTTPException(status_code=404, detail="The Husbandry Assistant isn't activated.")
+
+
+@app.post("/account/assistant-key")
+def account_generate_assistant_key(request: Request):
+    """A new Assistant Key, shown once on the page this returns (not a redirect, so it never lands
+    in the address bar or history), inside each AI Assistant's ready-to-paste setup. Replaces any
+    old key, which stops working at once (ADR 0069)."""
+    _assistant_available(request)
+    user = request.state.user
+    try:
+        key = auth_q.generate_assistant_key(user["id"])
+    except ValueError as exc:
+        return RedirectResponse(url=f"/account?error={quote(str(exc))}#assistant", status_code=303)
+    auth_q.log_audit("assistant_key_generated", actor_user_id=user["id"])
+    response = _account_response(request, notice="New Assistant Key made. Copy your setup now: the key "
+                                                 "isn't shown again.", new_assistant_key=key)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.post("/account/assistant-key/remove")
+def account_remove_assistant_key(request: Request):
+    user = request.state.user
+    auth_q.remove_assistant_key(user["id"])
+    auth_q.log_audit("assistant_key_removed", actor_user_id=user["id"])
+    return RedirectResponse(url=f"/account?notice={quote('Assistant Key removed. Your AI Assistant can no longer reach Husbandry Tracker.')}#assistant",
+                            status_code=303)
+
+
+@app.get("/account/assistant/skill.zip")
+def account_assistant_skill_bundle(request: Request):
+    _assistant_available(request)
+    return Response(content=assistant_connect.skill_bundle(), media_type="application/zip",
+                    headers={"Content-Disposition": 'attachment; filename="husbandry-assistant.zip"'})
 
 
 @app.post("/account/theme")

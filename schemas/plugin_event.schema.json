@@ -17,7 +17,7 @@
     },
     "kind": {
       "enum": ["sensor_reading", "plug_state", "plug_telemetry", "log", "care_event",
-               "animal_log", "shed_log", "enclosure_note", "manual_reading", "kb_update"]
+               "animal_log", "shed_log", "enclosure_note", "manual_reading", "kb_update", "assistant_seen"]
     },
     "external_id": {
       "description": "The opaque per-Plugin device id this event is about — matches sensor.external_id/plug.external_id for the same plugin. For a \"log\" event this is repurposed as a free-form scope reference instead (e.g. \"enclosure:3\", \"animal:12\", or \"app\" when the entry isn't about any specific entity) — see CONTEXT.md: External ID, Log Event.",
@@ -31,6 +31,11 @@
     },
     "payload": {
       "type": "object"
+    },
+    "assistant_key_hash": {
+      "description": "Husbandry Assistant events only: the SHA-256 hash of the Assistant Key the AI Assistant connected with (never the key). Ingest applies the event only if it still belongs to an active Admin or Keeper allowed to change that record. See CONTEXT.md: Assistant Key; ADR 0069.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
     }
   },
   "allOf": [
@@ -73,6 +78,11 @@
     {
       "if": { "properties": { "kind": { "const": "kb_update" } } },
       "then": { "properties": { "payload": { "$ref": "#/$defs/kb_update_payload" } } }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "assistant_seen" } } },
+      "then": { "required": ["assistant_key_hash"],
+                "properties": { "payload": { "type": "object", "maxProperties": 0 } } }
     }
   ],
   "$defs": {
