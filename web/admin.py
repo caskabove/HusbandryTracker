@@ -2240,7 +2240,7 @@ async def admin_create_knowledge_base_profile(category_key: str, request: Reques
     try:
         skq.create_profile(
             category_key, form.get("common_name", ""), form.get("scientific_name") or None,
-            form.get("notes") or None, field_values,
+            form.get("notes") or None, field_values, source=form.get("source"),
         )
     except ValueError as exc:
         return RedirectResponse(url=f"/admin/app/knowledge-base?error={quote(str(exc))}#kb-{category_key}", status_code=303)
@@ -2255,7 +2255,7 @@ async def admin_update_knowledge_base_profile(category_key: str, profile_id: int
     try:
         skq.update_profile(
             category_key, profile_id, form.get("common_name", ""), form.get("scientific_name") or None,
-            form.get("notes") or None, field_values,
+            form.get("notes") or None, field_values, source=form.get("source"),
         )
     except ValueError as exc:
         return RedirectResponse(url=f"/admin/app/knowledge-base?error={quote(str(exc))}#kb-{category_key}", status_code=303)

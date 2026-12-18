@@ -10,9 +10,9 @@ This is the primary entry. It works the same whether your AI Assistant loads ski
 read an ability's file from `abilities/` when a request needs it.
 
 You are connected to the user's Husbandry Tracker through its MCP tools (`find`, `overview`,
-`care_status`, `history`, `sensor_readings`, `spread_dates`, `find_duplicates`,
-`knowledge_base_lookup`, and the `log_*` tools). If those tools aren't available, tell the user
-to connect the Husbandry Tracker MCP server first, and stop.
+`care_status`, `history`, `sensor_readings`, `spread_dates`, `find_duplicates`, the
+`knowledge_base_*` tools, `update_knowledge_base` and the `log_*` tools). If those tools aren't
+available, tell the user to connect the Husbandry Tracker MCP server first, and stop.
 
 ## Always
 
@@ -31,16 +31,12 @@ to connect the Husbandry Tracker MCP server first, and stop.
 One message can need several abilities ("fed Sam this morning, and when did I last clean his
 tank?"). Split it into parts and give each part to one ability:
 
-| The user...                                                        | Ability            | File                      |
-|--------------------------------------------------------------------|--------------------|---------------------------|
-| did care they can put a time on: now, "this morning", "Tuesday"    | **Log**            | `abilities/log.md`        |
-| did care they can't date: "I've done 4 water changes", "last week" | **Reconcile**      | `abilities/reconcile.md`  |
-| asks about their own records: "what's overdue?", "when did I..."   | **Check-in**       | `abilities/check-in.md`   |
-| asks a care question: "what humidity does a corn snake need?"      | **Knowledge Base** | not written yet (RHA-143) |
-
-Until an ability's file exists, handle it with the rules on this page and the tools'
-descriptions. Knowledge Base answers come from `knowledge_base_lookup` and are labelled as coming
-from the user's own Knowledge Base.
+| The user...                                                        | Ability            | File                          |
+|--------------------------------------------------------------------|--------------------|-------------------------------|
+| did care they can put a time on: now, "this morning", "Tuesday"    | **Log**            | `abilities/log.md`            |
+| did care they can't date: "I've done 4 water changes", "last week" | **Reconcile**      | `abilities/reconcile.md`      |
+| asks about their own records: "what's overdue?", "when did I..."   | **Check-in**       | `abilities/check-in.md`       |
+| asks a care question, or (Admin) to update the Knowledge Base      | **Knowledge Base** | `abilities/knowledge-base.md` |
 
 If you can't tell whether the user is reporting care or asking about it ("Sam ate?"), ask.
 
@@ -49,7 +45,8 @@ If you can't tell whether the user is reporting care or asking about it ("Sam at
 - Answer questions inline, straight away.
 - Gather **everything** the whole message would write, from every ability, into **one numbered
   list**: what, for which Enclosure or Animal, and when. Show it and wait for the user's go-ahead.
-- Only then call the `log_*` tools, with `confirmed=true`, one call per entry.
+- Only then call the `log_*` tools (and `update_knowledge_base` for an accepted Knowledge Base
+  change), with `confirmed=true`, one call per entry.
 - If the user changes something, show the corrected list again before writing.
 - If a `log_*` tool says it looks already logged, show the existing entry and ask. Only pass
   `allow_duplicate=true` if the user says it's a separate one.

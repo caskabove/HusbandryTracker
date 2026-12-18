@@ -324,9 +324,38 @@ def sensor_readings(enclosure_id: int | None = None, sensor_id: int | None = Non
             "sensors": [_sensor_report(s, snap, start_day, fallback) for s, fallback in chosen]}
 
 
+def _your_setup(snap: dict, row: dict) -> list[dict]:
+    """The user's own Animals of this species (linked by its Species Profile, or the same common
+    name), with their Enclosure's Care Intervals and its Sensors' Target Ranges, so an answer can
+    say how their setup compares (see CONTEXT.md: Skill Ability, Knowledge Base)."""
+    _, enclosure_names, _ = _names(snap)
+    enclosures = {e["id"]: e for e in snap["enclosures"]}
+    common = (row.get("common_name") or "").strip().lower()
+    setup = []
+    for animal in snap["animals"]:
+        if animal.get("species_profile") != row["profile_key"] and \
+                (not common or (animal.get("species_common") or "").strip().lower() != common):
+            continue
+        enclosure = enclosures.get(animal["enclosure_id"])
+        if enclosure is None:
+            continue
+        setup.append({
+            "animal": animal["name"], "enclosure_id": enclosure["id"], "enclosure": enclosure["name"],
+            "care_interval_days": {kind: care["interval_days"] for kind, care in enclosure["care"].items()},
+            "sensors": [{"label": s["label"],
+                         "target_ranges": [{"metric": m["label"], "unit": m["unit"], "min": m["target_min"],
+                                            "max": m["target_max"]}
+                                           for m in s["metrics"] if m["target_min"] is not None
+                                           or m["target_max"] is not None]}
+                        for s in snap.get("sensors", []) if s["enclosure_id"] == enclosure["id"]],
+        })
+    return setup
+
+
 def kb_lookup(query: str) -> list[dict]:
-    """Knowledge Base rows whose common or scientific name contains the query, with each field's
-    label and unit, so care numbers can be quoted as coming from the Knowledge Base."""
+    """Knowledge Base rows whose common or scientific name contains the query: each field's value
+    with its label and unit, the row's Source (where its values came from, and when), and the
+    user's own Animals of that species with their Care Intervals and Target Ranges to compare."""
     snap = load_snapshot()
     needle = query.strip().lower()
     results = []
@@ -336,13 +365,128 @@ def kb_lookup(query: str) -> list[dict]:
             if needle and needle in names:
                 results.append({
                     "category": table["label"],
+                    "category_key": category,
+                    "profile_key": row["profile_key"],
                     "common_name": row["common_name"],
                     "scientific_name": row["scientific_name"],
-                    "values": [{"label": f["label"], "unit": f["unit"], "value": row.get(f["column"])}
+                    "values": [{"field": f["column"], "label": f["label"], "unit": f["unit"],
+                                "value": row.get(f["column"])}
                                for f in table["fields"] if row.get(f["column"]) not in (None, "")],
                     "notes": row.get("notes"),
+                    "source": row.get("source"),
+                    "source_at": row.get("source_at"),
+                    "your_setup": _your_setup(snap, row),
                 })
     return results
+
+
+def knowledge_base_fields(category: str) -> dict:
+    """The fields one Knowledge Base category has: the only ones a change may set."""
+    snap = load_snapshot()
+    table = snap["knowledge_base"].get(category)
+    if table is None:
+        raise AssistantError(f"category must be one of {', '.join(snap['knowledge_base'])}.")
+    return {"category": category, "label": table["label"],
+            "fields": [{"field": f["column"], "label": f["label"], "unit": f["unit"],
+                        "kind": f.get("kind", "number")} for f in table["fields"]]}
+
+
+_TOLD_BY_ADMIN = "told by Admin"  # web/species_kb_queries.py's TOLD_BY_ADMIN
+
+
+def _kb_change(snap: dict, category: str, values: dict, source: str, profile_key: str | None,
+               common_name: str | None) -> dict:
+    """Checks a proposed Knowledge Base change against the snapshot and lays it out field by field.
+    The same checks Ingest makes again when it applies it (apply_assistant_change)."""
+    table = snap["knowledge_base"].get(category)
+    if table is None:
+        raise AssistantError(f"category must be one of {', '.join(snap['knowledge_base'])}.")
+    source = (source or "").strip()
+    if source.lower() == _TOLD_BY_ADMIN.lower():
+        source = _TOLD_BY_ADMIN
+    elif not (source.startswith("http://") or source.startswith("https://")) or " " in source:
+        raise AssistantError('source must be the web address the values came from, or "told by Admin" when the '
+                             "Admin told you them.")
+    if not values:
+        raise AssistantError("Give at least one value.")
+    fields = {f["column"]: f for f in table["fields"]}
+    for column, value in values.items():
+        field = fields.get(column)
+        if field is None:
+            raise AssistantError(f"The {table['label']} Knowledge Base has no field {column!r}. Only its own fields "
+                                 f"can be set: {', '.join(fields)}.")
+        if field.get("kind", "number") == "text":
+            if not isinstance(value, str) or not value.strip():
+                raise AssistantError(f"{field['label']} takes text.")
+        elif isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise AssistantError(f"{field['label']} takes a number.")
+    if profile_key is not None:
+        row = next((r for r in table["rows"] if r["profile_key"] == profile_key), None)
+        if row is None:
+            raise AssistantError(f"There's no {profile_key!r} in the {table['label']} Knowledge Base. Use "
+                                 "knowledge_base_lookup to find it.")
+    else:
+        if not (common_name or "").strip():
+            raise AssistantError("A species that isn't in the Knowledge Base yet needs its common_name.")
+        for other in snap["knowledge_base"].values():
+            for r in other["rows"]:
+                if (r.get("common_name") or "").lower() == common_name.strip().lower():
+                    raise AssistantError(f"{r['common_name']} is already in the {other['label']} Knowledge Base "
+                                         f"(profile_key {r['profile_key']!r}): change that row instead.")
+        row = {}
+    changes = []
+    for column, value in values.items():
+        current = row.get(column)
+        changes.append({"field": column, "label": fields[column]["label"], "unit": fields[column]["unit"],
+                        "current": current, "from_source": value, "changed": current != value})
+    merged = {**row, **values}
+    for column, field in fields.items():
+        partner = column.replace("_min", "_max", 1)
+        if "_min" in column and partner in fields and merged.get(column) is not None \
+                and merged.get(partner) is not None and merged[column] > merged[partner]:
+            raise AssistantError(f"{field['label']} ({merged[column]}) would be above its max ({merged[partner]}).")
+    return {"category": table["label"], "category_key": category, "new_row": profile_key is None,
+            "species": row.get("common_name") or common_name.strip(), "profile_key": profile_key,
+            "source": source, "current_source": row.get("source"), "current_source_at": row.get("source_at"),
+            "changes": changes, "row": row}
+
+
+def knowledge_base_change(category: str, values: dict, source: str, profile_key: str | None = None,
+                          common_name: str | None = None) -> dict:
+    """A proposed Knowledge Base change laid out field by field (current vs. from the source), for
+    the Admin to accept in whole or in part. Writes nothing."""
+    change = _kb_change(load_snapshot(), category, values, source, profile_key, common_name)
+    change.pop("row")
+    if not any(c["changed"] for c in change["changes"]):
+        change["note"] = "The Knowledge Base already has these values; there's nothing to change."
+    return change
+
+
+def update_knowledge_base(category: str, values: dict, source: str, confirmed: bool,
+                          profile_key: str | None = None, common_name: str | None = None,
+                          scientific_name: str | None = None) -> dict:
+    """Queue a Knowledge Base change the Admin accepted: only the fields they accepted, each with
+    the source's own value. profile_key changes that row; without it, a new row named common_name
+    is added. Husbandry Tracker refuses it if the row was edited since the Admin saw it."""
+    _require_confirmed(confirmed)
+    change = _kb_change(load_snapshot(), category, values, source, profile_key, common_name)
+    accepted = {c["field"]: c["from_source"] for c in change["changes"] if c["changed"]}
+    if not accepted:
+        raise AssistantError("The Knowledge Base already has these values; nothing was queued.")
+    payload = {"category": category, "values": accepted, "source": change["source"]}
+    if profile_key is not None:
+        payload["profile_key"] = profile_key
+        payload["expected"] = {column: change["row"].get(column) for column in accepted}
+        scope = f"kb:{category}:{profile_key}"
+    else:
+        payload["common_name"] = common_name.strip()
+        if scientific_name and scientific_name.strip():
+            payload["scientific_name"] = scientific_name.strip()
+        scope = f"kb:{category}:new"
+    common.write_event(PLUGIN, scope, "kb_update", payload)
+    fields = ", ".join(c["label"] for c in change["changes"] if c["changed"])
+    verb = "New Knowledge Base row" if profile_key is None else "Knowledge Base change"
+    return _queued(f"{verb} for {change['species']}: {fields} (Source: {change['source']}).")
 
 
 # --- Duplicate Check -----------------------------------------------------------------------------

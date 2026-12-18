@@ -361,7 +361,8 @@ def test_mcp_server_lists_tools_and_turns_assistant_errors_into_tool_errors(worl
 
     names = {tool.name for tool in asyncio.run(mcp_server.server.list_tools())}
     assert {"find", "overview", "care_status", "history", "sensor_readings", "spread_dates", "find_duplicates",
-            "knowledge_base_lookup", "log_care_event", "log_animal_entry", "log_shed", "log_enclosure_note", "log_reading"} <= names
+            "knowledge_base_lookup", "knowledge_base_fields", "knowledge_base_change",
+            "update_knowledge_base", "log_care_event", "log_animal_entry", "log_shed", "log_enclosure_note", "log_reading"} <= names
     with pytest.raises(ToolError, match="confirmed=true"):
         mcp_server.log_enclosure_note(world["enclosure_id"], "x", confirmed=False)
 
@@ -451,3 +452,60 @@ def test_spread_estimate_round_trips_through_log_care_event(world) -> None:
     stored = world["conn"].execute(
         "SELECT occurred_at FROM care_event WHERE kind = 'watering' ORDER BY occurred_at DESC LIMIT 1").fetchone()
     assert stored["occurred_at"].startswith(when.split()[0] + " 14:00")
+
+
+# --- Knowledge Base ability (RHA-143) ------------------------------------------------------------
+
+def test_kb_lookup_gives_source_and_your_setup(world) -> None:
+    corn = core.kb_lookup("corn snake")[0]
+    assert (corn["category_key"], corn["profile_key"]) == ("snake", "corn_snake")
+    assert corn["source"].startswith("Reptile Care Parameters Knowledge Base") and corn["source_at"]
+    assert any(v["field"] == "humidity_max_pct" for v in corn["values"])
+    setup = corn["your_setup"]
+    assert [(s["animal"], s["enclosure"]) for s in setup] == [("Sam", "Sam Tub")]  # same common name
+    assert setup[0]["care_interval_days"]["feeding"] == 7
+    ranges = {r["metric"]: (r["min"], r["max"]) for r in setup[0]["sensors"][0]["target_ranges"]}
+    assert ranges["Temperature"] == (77.0, 86.0)
+
+
+def test_knowledge_base_change_lays_out_fields_and_refuses_what_the_kb_lacks(world) -> None:
+    change = core.knowledge_base_change("snake", {"humidity_max_pct": 65, "basking_max_f": 90},
+                                        "https://example.org/corn", profile_key="corn_snake")
+    by_field = {c["field"]: c for c in change["changes"]}
+    assert (by_field["humidity_max_pct"]["current"], by_field["humidity_max_pct"]["changed"]) == (60, True)
+    assert by_field["basking_max_f"]["changed"] is False  # already 90
+    with pytest.raises(core.AssistantError, match="no field"):
+        core.knowledge_base_change("snake", {"warm_side_f": 90}, "https://example.org", profile_key="corn_snake")
+    with pytest.raises(core.AssistantError, match="web address"):
+        core.knowledge_base_change("snake", {"humidity_max_pct": 65}, "a forum post", profile_key="corn_snake")
+    with pytest.raises(core.AssistantError, match="already in the Snakes"):
+        core.knowledge_base_change("lizard", {"humidity_max_pct": 65}, "told by admin", common_name="Corn Snake")
+
+
+def test_update_knowledge_base_round_trips_through_ingest(world) -> None:
+    with pytest.raises(core.AssistantError, match="confirmed=true"):
+        core.update_knowledge_base("snake", {"humidity_max_pct": 65}, "https://example.org/corn", False,
+                                   profile_key="corn_snake")
+    core.update_knowledge_base("snake", {"humidity_max_pct": 65, "basking_max_f": 90}, "https://example.org/corn",
+                               True, profile_key="corn_snake")
+    core.update_knowledge_base("lizard", {"humidity_min_pct": 60}, "told by Admin", True,
+                               common_name="Mourning Gecko", scientific_name="Lepidodactylus lugubris")
+    _drain()
+    assert _rejected(world) == []
+    corn = world["conn"].execute("SELECT humidity_max_pct, source FROM snake_profile "
+                                 "WHERE profile_key = 'corn_snake'").fetchone()
+    assert (corn["humidity_max_pct"], corn["source"]) == (65, "https://example.org/corn")
+    gecko = world["conn"].execute("SELECT humidity_min_pct, source FROM lizard_profile "
+                                  "WHERE common_name = 'Mourning Gecko'").fetchone()
+    assert (gecko["humidity_min_pct"], gecko["source"]) == (60, "told by Admin")
+
+
+def test_update_knowledge_base_is_quarantined_if_edited_since_review(world) -> None:
+    core.update_knowledge_base("snake", {"humidity_max_pct": 65}, "https://example.org/corn", True,
+                               profile_key="corn_snake")
+    world["conn"].execute("UPDATE snake_profile SET humidity_max_pct = 55 WHERE profile_key = 'corn_snake'")
+    world["conn"].commit()  # the Admin edited it on the page before Ingest ran
+    _drain()
+    assert len(_rejected(world)) == 1
+    assert world["conn"].execute("SELECT humidity_max_pct FROM snake_profile "
+                                 "WHERE profile_key = 'corn_snake'").fetchone()[0] == 55

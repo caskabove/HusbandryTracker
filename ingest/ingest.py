@@ -53,6 +53,7 @@ from web.admin_queries import (
     log_enclosure_note,
     log_feeding,
 )
+from web import species_kb_queries as skq
 from web.image_storage import IMAGES_DIR
 from web.queries import log_care_event, log_reading
 
@@ -62,7 +63,7 @@ REJECTED_DIR = INBOX_DIR / "_rejected"
 SCHEMA_PATH = APP_ROOT / "schemas" / "plugin_event.schema.json"
 # The Skill-written kinds (care_event onward) carry a specific, human-confirmed action, so each one
 # quarantines rather than silently dropping when it can't be applied — see _apply_event.
-SKILL_EVENT_KINDS = ["care_event", "animal_log", "shed_log", "enclosure_note", "manual_reading"]
+SKILL_EVENT_KINDS = ["care_event", "animal_log", "shed_log", "enclosure_note", "manual_reading", "kb_update"]
 EVENT_KINDS = ["sensor_reading", "plug_state", "plug_telemetry", "log", *SKILL_EVENT_KINDS]
 
 # How far back the Husbandry Assistant's Registry export reaches for history (see
@@ -304,10 +305,12 @@ def _export_husbandry_assistant_registry() -> None:
 
         knowledge_base = {}
         for category in PROFILE_CATEGORIES:
-            columns = ["profile_key", "common_name", "scientific_name", *(f.column for f in category.fields), "notes"]
+            columns = ["profile_key", "common_name", "scientific_name", *(f.column for f in category.fields), "notes",
+                       "source", "source_at"]
             knowledge_base[category.key] = {
                 "label": category.label,
-                "fields": [{"column": f.column, "label": f.label, "unit": f.unit} for f in category.fields],
+                "fields": [{"column": f.column, "label": f.label, "unit": f.unit, "kind": f.kind}
+                           for f in category.fields],
                 "rows": [dict(row) for row in conn.execute(
                     f"SELECT {', '.join(columns)} FROM {category.table} ORDER BY sort_order, common_name")],
             }
@@ -633,6 +636,16 @@ def _apply_event(event: dict) -> None:
             if sensor[metric.min_column] is None and sensor[metric.max_column] is None:
                 raise ValueError(f"Sensor {sensor_id} doesn't track {metric.key} (no Target Range set)")
         log_reading(sensor_id, values, recorded_at=_checked_occurred_at(payload))
+
+    # A Knowledge Base change the Admin accepted through the Husbandry Assistant (RHA-143). Every
+    # check (known fields, value types, Source, and that nobody edited the row since the Admin
+    # reviewed it) is in apply_assistant_change, which raises so the event is quarantined in view.
+    elif kind == "kb_update":
+        _require_active(plugin)
+        skq.apply_assistant_change(
+            payload["category"], payload["values"], payload["source"], profile_key=payload.get("profile_key"),
+            expected=payload.get("expected"), common_name=payload.get("common_name"),
+            scientific_name=payload.get("scientific_name"))
 
 
 # A small allowance for clock skew between the machine the AI Assistant wrote on and this one.

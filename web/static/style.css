@@ -351,6 +351,8 @@ body {
 .admin-table input[type="number"] { width: 4.5rem; }
 .admin-table input.kb-name { width: 9rem; }
 .admin-table input.kb-text { width: 11rem; }
+.admin-table td.kb-source { white-space: nowrap; }
+.admin-table .kb-source-at { display: block; color: var(--text-muted); }
 .kb-search-bar {
     margin-bottom: 1.25rem;
 }

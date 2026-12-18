@@ -693,6 +693,8 @@ CREATE TABLE IF NOT EXISTS snake_profile (
     feeding_baby_interval_days  INTEGER,
     feeding_adult_interval_days INTEGER,
     notes                       TEXT,
+    source                      TEXT,     -- where the current values came from: a URL or "told by Admin" (see CONTEXT.md: Knowledge Base)
+    source_at                   TEXT,     -- YYYY-MM-DD the Source was last set
     sort_order                  INTEGER NOT NULL DEFAULT 0,
     created_at                  TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -713,6 +715,8 @@ CREATE TABLE IF NOT EXISTS lizard_profile (
     feeding_baby_interval_days  INTEGER,
     feeding_adult_interval_days INTEGER,
     notes                       TEXT,
+    source                      TEXT,     -- where the current values came from: a URL or "told by Admin" (see CONTEXT.md: Knowledge Base)
+    source_at                   TEXT,     -- YYYY-MM-DD the Source was last set
     sort_order                  INTEGER NOT NULL DEFAULT 0,
     created_at                  TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -731,6 +735,8 @@ CREATE TABLE IF NOT EXISTS insect_profile (
     lifespan          TEXT,
     diet              TEXT,
     notes             TEXT,
+    source            TEXT,     -- where the current values came from: a URL or "told by Admin" (see CONTEXT.md: Knowledge Base)
+    source_at         TEXT,     -- YYYY-MM-DD the Source was last set
     sort_order        INTEGER NOT NULL DEFAULT 0,
     created_at        TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -751,6 +757,8 @@ CREATE TABLE IF NOT EXISTS saltwater_fish_profile (
     nitrate_ppm_max   REAL,
     diet              TEXT,
     notes             TEXT,
+    source            TEXT,     -- where the current values came from: a URL or "told by Admin" (see CONTEXT.md: Knowledge Base)
+    source_at         TEXT,     -- YYYY-MM-DD the Source was last set
     sort_order        INTEGER NOT NULL DEFAULT 0,
     created_at        TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -773,6 +781,8 @@ CREATE TABLE IF NOT EXISTS freshwater_fish_profile (
     nitrate_ppm_max   REAL,
     diet              TEXT,
     notes             TEXT,
+    source            TEXT,     -- where the current values came from: a URL or "told by Admin" (see CONTEXT.md: Knowledge Base)
+    source_at         TEXT,     -- YYYY-MM-DD the Source was last set
     sort_order        INTEGER NOT NULL DEFAULT 0,
     created_at        TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -794,6 +804,8 @@ CREATE TABLE IF NOT EXISTS saltwater_invert_profile (
     calcium_ppm_max     REAL,
     diet                TEXT,
     notes               TEXT,
+    source              TEXT,     -- where the current values came from: a URL or "told by Admin" (see CONTEXT.md: Knowledge Base)
+    source_at           TEXT,     -- YYYY-MM-DD the Source was last set
     sort_order          INTEGER NOT NULL DEFAULT 0,
     created_at          TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -814,6 +826,8 @@ CREATE TABLE IF NOT EXISTS freshwater_invert_profile (
     diet                TEXT,
     sensitivity_notes   TEXT,
     notes               TEXT,
+    source              TEXT,     -- where the current values came from: a URL or "told by Admin" (see CONTEXT.md: Knowledge Base)
+    source_at           TEXT,     -- YYYY-MM-DD the Source was last set
     sort_order          INTEGER NOT NULL DEFAULT 0,
     created_at          TEXT NOT NULL DEFAULT (datetime('now'))
 );

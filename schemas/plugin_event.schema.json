@@ -17,7 +17,7 @@
     },
     "kind": {
       "enum": ["sensor_reading", "plug_state", "plug_telemetry", "log", "care_event",
-               "animal_log", "shed_log", "enclosure_note", "manual_reading"]
+               "animal_log", "shed_log", "enclosure_note", "manual_reading", "kb_update"]
     },
     "external_id": {
       "description": "The opaque per-Plugin device id this event is about — matches sensor.external_id/plug.external_id for the same plugin. For a \"log\" event this is repurposed as a free-form scope reference instead (e.g. \"enclosure:3\", \"animal:12\", or \"app\" when the entry isn't about any specific entity) — see CONTEXT.md: External ID, Log Event.",
@@ -69,6 +69,10 @@
     {
       "if": { "properties": { "kind": { "const": "manual_reading" } } },
       "then": { "properties": { "payload": { "$ref": "#/$defs/manual_reading_payload" } } }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "kb_update" } } },
+      "then": { "properties": { "payload": { "$ref": "#/$defs/kb_update_payload" } } }
     }
   ],
   "$defs": {
@@ -192,6 +196,33 @@
         },
         "occurred_at": { "$ref": "#/$defs/local_occurred_at" }
       }
+    },
+    "kb_update_payload": {
+      "description": "See CONTEXT.md: Knowledge Base, Skill Ability (Knowledge Base); ADR 0068. A Knowledge Base change the Admin accepted: values maps a field the category already has (schemas/species_profile_kb.py) to the source's own value. With profile_key it changes that row, and only if each field still holds its expected value (what the Admin was shown); without it, it adds a row named common_name. source is a web address or \"told by Admin\". Ingest re-checks all of it (web/species_kb_queries.py's apply_assistant_change).",
+      "type": "object",
+      "required": ["category", "values", "source"],
+      "additionalProperties": false,
+      "properties": {
+        "category": { "enum": ["snake", "lizard", "insect", "saltwater_fish", "freshwater_fish",
+                               "saltwater_invert", "freshwater_invert"] },
+        "profile_key": { "type": "string", "minLength": 1 },
+        "common_name": { "type": "string", "minLength": 1 },
+        "scientific_name": { "type": "string" },
+        "values": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": { "type": ["number", "string"] }
+        },
+        "expected": {
+          "type": "object",
+          "additionalProperties": { "type": ["number", "string", "null"] }
+        },
+        "source": { "type": "string", "minLength": 1 }
+      },
+      "oneOf": [
+        { "required": ["profile_key"], "not": { "required": ["common_name"] } },
+        { "required": ["common_name"], "not": { "anyOf": [{ "required": ["profile_key"] }, { "required": ["expected"] }] } }
+      ]
     }
   }
 }

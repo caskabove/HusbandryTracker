@@ -59,6 +59,7 @@ from db.migrations import m0035_keeper_role
 from db.migrations import m0036_record_ownership
 from db.migrations import m0037_guest_accounts
 from db.migrations import m0038_per_keeper_alerts
+from db.migrations import m0039_kb_source
 
 MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (1, "action_tracking", m0001_action_tracking.migrate),
@@ -99,6 +100,7 @@ MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (36, "record_ownership", m0036_record_ownership.migrate),
     (37, "guest_accounts", m0037_guest_accounts.migrate),
     (38, "per_keeper_alerts", m0038_per_keeper_alerts.migrate),
+    (39, "kb_source", m0039_kb_source.migrate),
 ]
 
 LATEST_VERSION = MIGRATIONS[-1][0]
@@ -109,6 +111,7 @@ LATEST_VERSION = MIGRATIONS[-1][0]
 SEEDS: list[Callable[[sqlite3.Connection], object]] = [
     m0024_species_profile_kb.seed,  # Knowledge Base species (RHA-113)
     m0028_gene_catalog.seed,
+    m0039_kb_source.backfill,  # the built-in species' Source (RHA-143); after m0024's seed
 ]
 
 assert [v for v, _, _ in MIGRATIONS] == list(range(1, LATEST_VERSION + 1)), "migration numbers must be 1..N with no gaps"
