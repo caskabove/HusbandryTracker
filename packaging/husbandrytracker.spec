@@ -144,7 +144,10 @@ a_assistant = Analysis(
     pathex=PATHEX,
     binaries=EXTRA_BINARIES,
     datas=copy_metadata("mcp"),
-    hiddenimports=HIDDEN_IMPORTS + collect_submodules("mcp") + ["plugins.husbandry_assistant.core"],
+    # mcp.cli (the `mcp` command-line tool) exits on import without its optional typer dependency,
+    # and the server never uses it, so it's left out.
+    hiddenimports=HIDDEN_IMPORTS + collect_submodules("mcp", filter=lambda name: not name.startswith("mcp.cli"))
+    + ["plugins.husbandry_assistant.core"],
     excludes=COMMON_EXCLUDES,
     noarchive=False,
 )
