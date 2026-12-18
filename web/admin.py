@@ -32,6 +32,8 @@ from web import lineage_queries as linq
 from web import graphs_queries as gq
 from web import plugin_catalog
 from web import plugin_queries as pq
+from web import mailer
+from web import status_report
 from web import species_kb_queries as skq
 from web import view_data_queries as vd
 from web.govee_refresh import discover_govee, refresh_sensors
@@ -196,6 +198,8 @@ def admin_app(request: Request):
     context = {
         "plugins": plugin_catalog.list_plugins(),
         "settings": q.get_settings(),
+        # Email for Status Reports (RHA-135; ADR 0066).
+        "mail": status_report.mail_settings(), "mail_presets": mailer.PRESETS, "outlook_note": mailer.OUTLOOK_NOTE,
         "users": authq.list_users(), "current_user": request.state.user,
         "error": request.query_params.get("error"),
         "notice": request.query_params.get("notice"),
@@ -464,6 +468,33 @@ def admin_update_settings(
     except ValueError as exc:
         return RedirectResponse(url=f"/admin/app/?error={quote(str(exc))}", status_code=303)
     return RedirectResponse(url="/admin/app/", status_code=303)
+
+
+@router.post("/settings/mail")
+def admin_update_mail_settings(
+    smtp_host: str = Form(""),
+    smtp_port: int = Form(587),
+    smtp_security: str = Form("starttls"),
+    smtp_username: str = Form(""),
+    smtp_password: str = Form(""),
+    smtp_from: str = Form(""),
+    clear_password: str | None = Form(None),
+    test_to: str = Form(""),
+    action: str = Form("save"),
+):
+    """Email for Status Reports (see CONTEXT.md: Status Report; ADR 0066; RHA-135). The password
+    is write-only: blank keeps the saved one. "Send test email" saves first, then sends."""
+    try:
+        status_report.save_mail_settings(smtp_host, smtp_port, smtp_security, smtp_username, smtp_password,
+                                         smtp_from, clear_password=bool(clear_password))
+        if action == "test":
+            status_report.send_test_email(test_to)
+            notice = f"Test email sent to {test_to.strip()}. Check that it arrived (and its spam folder)."
+        else:
+            notice = "Email settings saved."
+    except (ValueError, mailer.MailError) as exc:
+        return RedirectResponse(url=f"/admin/app/?error={quote(str(exc))}#mail", status_code=303)
+    return RedirectResponse(url=f"/admin/app/?notice={quote(notice)}#mail", status_code=303)
 
 
 @router.get("/enclosures")

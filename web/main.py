@@ -44,6 +44,8 @@ from web.queries import CARE_EVENT_KINDS, assign_enclosure_room, get_dashboard_d
 from web.setup import router as setup_router
 from web.status import care_interval_status, target_range_status
 from web import assistant_connect
+from web import mailer
+from web import status_report
 from web import auth_queries as auth_q
 from web.theme import DEFAULT_SWATCH, THEMES, install as install_theme, theme_for_request
 
@@ -196,8 +198,17 @@ def _account_response(request: Request, notice: str | None = None, error: str | 
                      "vendor_labels": assistant_connect.vendor_labels(),
                      "vendors": assistant_connect.vendors(new_assistant_key) if new_assistant_key else None,
                      "new_key": new_assistant_key}
+    # Status Reports (CONTEXT.md: Status Report; ADR 0066; RHA-135): the Admin and Keepers.
+    reports = None
+    if guest is not None:
+        report_settings = status_report.get_settings(user["id"])
+        slots = report_settings["times"] + [{"time_of_day": "", "format": "brief"}] * (
+            status_report.MAX_REPORT_TIMES - len(report_settings["times"]))
+        reports = {"settings": report_settings, "slots": slots,
+                   "mail_ready": status_report.mail_settings()["configured"]}
     return templates.TemplateResponse(request, "account.html", {
         "guest": guest,
+        "reports": reports,
         # Alerts card (RHA-134): the viewer's own topic, shown to the Admin and Keepers only.
         "alerts_user": auth_q.get_user_by_id(user["id"]) if guest is not None else None,
         "ntfy_server_url": settings_row["ntfy_server_url"] if settings_row else None,
@@ -213,6 +224,31 @@ def _account_response(request: Request, notice: str | None = None, error: str | 
 @app.get("/account")
 def account_page(request: Request, notice: str | None = None, error: str | None = None):
     return _account_response(request, notice, error)
+
+
+@app.post("/account/reports")
+async def account_save_reports(request: Request):
+    user = request.state.user
+    form = await request.form()
+    times = [(form.get(f"time_{n}", ""), form.get(f"format_{n}", "brief"))
+             for n in range(1, status_report.MAX_REPORT_TIMES + 1)]
+    try:
+        status_report.save_settings(user["id"], form.get("recipients", ""), times,
+                                    paused=form.get("paused") == "true",
+                                    all_enclosures=form.get("all_enclosures") == "true")
+    except ValueError as exc:
+        return RedirectResponse(url=f"/account?error={quote(str(exc))}#reports", status_code=303)
+    return RedirectResponse(url=f"/account?notice={quote('Status Reports saved.')}#reports", status_code=303)
+
+
+@app.post("/account/reports/send-now")
+def account_send_report_now(request: Request, format: str = Form("brief")):
+    try:
+        status_report.send_now(request.state.user["id"], format)
+    except (ValueError, mailer.MailError) as exc:
+        return RedirectResponse(url=f"/account?error={quote(str(exc))}#reports", status_code=303)
+    return RedirectResponse(url=f"/account?notice={quote('Report sent. Check your inbox (and its spam folder).')}#reports",
+                            status_code=303)
 
 
 ASSISTANT_PLUGIN = "husbandry_assistant"

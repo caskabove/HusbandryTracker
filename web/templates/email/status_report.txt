@@ -1,0 +1,78 @@
+{{ subject }}
+
+{% if r.test %}Sent with Send now: a preview. It doesn't count toward your Report Times or move the Report Window.
+{% endif %}
+{% if r.delayed %}DELAYED: this report's time passed while Husbandry Tracker wasn't running, so it's being sent now.
+{% endif %}
+{{ "Full" if r.full else "Brief" }} report for {{ r.username }}{% if r.all_enclosures %} (every keeper's Enclosures){% endif %}
+
+Covering {{ r.start }} to {{ r.end }}{% if r.first %} (the last 24 hours: your first report){% endif %}{% if r.capped %} (the last 7 days at most){% endif %}.
+
+{% if r.attention %}
+NEEDS ATTENTION NOW
+{% for item in r.attention %}
+- {{ item }}
+{% endfor %}
+{% else %}
+All OK right now.
+{% endif %}
+
+{% if r.gaps %}
+No readings were collected (was Husbandry Tracker running?):
+{% for gap in r.gaps %}
+- {{ gap }}
+{% endfor %}
+
+{% endif %}
+SMART PLUGS: {% if not r.plug_total %}none{% elif not r.plugs_failing %}All {{ r.plug_total }} Smart Plug{{ "s" if r.plug_total != 1 }} OK{% else %}{{ r.plugs_failing|length }} of {{ r.plug_total }} need attention: {% for p in r.plugs_failing %}{{ p.label }} ({{ p.problems|join(", ") }}){{ "; " if not loop.last }}{% endfor %}{% endif %}
+
+
+{% for section in r.sections %}
+== {{ section.name }} ==
+{% for s in section.sensors %}
+{{ s.label }}{% if s.alerts %} [{{ s.alerts|join(", ") }}]{% endif %}
+
+{% for m in s.metrics %}
+  {{ m.label }}: {{ m.current }}{% if m.current_at %} ({{ m.current_at }}){% endif %}{% if m.out_now %} OUT OF RANGE{% endif %}
+
+    low-high {{ m.low or "-" }} to {{ m.high or "-" }}{% if m.target %}, target {{ m.target }}, out of range: {{ m.out_text }}{% endif %}
+
+{% else %}
+  (no readings yet)
+{% endfor %}
+{% else %}
+(no Sensors)
+{% endfor %}
+{% if r.full %}
+{% for p in section.plugs %}
+Plug {{ p.label }}: {{ "OK" if p.ok else "NEEDS ATTENTION" }} ({% for c in p.checks %}{{ c.name }}: {{ c.result }}{{ "; " if not loop.last }}{% endfor %})
+{% endfor %}
+{% endif %}
+
+{% endfor %}
+{% if r.full %}
+ALERTS IN THIS WINDOW
+{% for a in r.alerts %}
+- {{ a.at }} {{ "Fired" if a.event == "fired" else "Resolved" }}: {{ a.subject }}: {{ a.message }}
+{% else %}
+- None
+{% endfor %}
+
+LOGGED IN THIS WINDOW
+{% for e in r.logged %}
+- {{ e.at }} {{ e.where }}: {{ e.what }}{% if e.who %} (by {{ e.who }}){% endif %}
+
+{% else %}
+- Nothing
+{% endfor %}
+
+CARE DUE OR OVERDUE
+{% for c in r.care_due %}
+- {{ c.enclosure }}: {{ c.kind }} {{ "OVERDUE" if c.overdue else "due soon" }} ({{ c.since }}, every {{ c.interval }} days)
+{% else %}
+- Nothing due
+{% endfor %}
+{% endif %}
+
+--
+Husbandry Tracker Status Report. Change the times, format or recipients, or pause these, on your Account page.
