@@ -12,6 +12,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+import assistant_keys
 from active_plugins import write_active_plugins
 from ingest.ingest import (
     _drain_inbox,
@@ -22,12 +23,21 @@ from ingest.ingest import (
 from plugins.husbandry_assistant import core
 
 
+ADMIN_KEY = "ht_admin-test-key"
+
+
 @pytest.fixture()
-def world(json_dirs, temp_db, active_plugins_path):
+def world(json_dirs, temp_db, active_plugins_path, monkeypatch):
     """One Room, one Enclosure (weekly feeding, 3-day watering) with Sam in it, and a Manual Sensor
-    tracking temperature and humidity. Exported, so core can read it."""
+    tracking temperature and humidity. Exported, so core can read it. The AI Assistant is connected
+    with the Admin's Assistant Key (ADR 0069)."""
     write_active_plugins(["husbandry_assistant"])
     conn = temp_db
+    conn.execute("INSERT INTO user (username, password_hash, role, assistant_key_hash) VALUES ('admin', 'x', 'admin', ?)",
+                 (assistant_keys.hash_key(ADMIN_KEY),))
+    admin_id = conn.execute("SELECT id FROM user WHERE username = 'admin'").fetchone()["id"]
+    monkeypatch.setenv(assistant_keys.ENV_VAR, ADMIN_KEY)
+    monkeypatch.setattr(core, "_last_seen", {})
     conn.execute("INSERT INTO room (name) VALUES ('Reptile Room')")
     room_id = conn.execute("SELECT id FROM room").fetchone()["id"]
     conn.execute("INSERT INTO enclosure (name, room_id, feeding_interval_days, watering_interval_days) "
@@ -43,7 +53,7 @@ def world(json_dirs, temp_db, active_plugins_path):
     conn.commit()
     _export_husbandry_assistant_registry()
     return {"conn": conn, "dirs": json_dirs, "room_id": room_id, "enclosure_id": enclosure_id,
-            "animal_id": animal_id, "sensor_id": sensor_id}
+            "animal_id": animal_id, "sensor_id": sensor_id, "admin_id": admin_id}
 
 
 def _drain() -> None:

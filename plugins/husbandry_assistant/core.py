@@ -13,8 +13,10 @@ written for that.
 from __future__ import annotations
 
 import json
+import os
 from datetime import date, datetime, timedelta
 
+import assistant_keys
 import plugins.common as common
 from web.status import care_interval_status, target_range_status
 
@@ -56,7 +58,7 @@ class AssistantError(Exception):
 
 # --- the snapshot --------------------------------------------------------------------------------
 
-def load_snapshot() -> dict:
+def _read_snapshot() -> dict:
     path = common.REGISTRY_DIR / f"{PLUGIN}.json"
     if not path.exists():
         raise AssistantError(
@@ -68,6 +70,100 @@ def load_snapshot() -> dict:
         return json.loads(path.read_text(encoding="utf-8"))
     except json.JSONDecodeError:  # caught mid-write; Ingest writes atomically, so just retry
         return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _account(snap: dict) -> dict:
+    """The Admin or Keeper whose Assistant Key this AI Assistant connected with (see CONTEXT.md:
+    Assistant Key; ADR 0069), from the key hashes Ingest exports."""
+    key = os.environ.get(assistant_keys.ENV_VAR, "").strip()
+    if not key:
+        raise AssistantError(
+            "This AI Assistant isn't connected with an Assistant Key. On Husbandry Tracker's Account "
+            "page, open Connect Your AI Assistant, generate a key, and use the connection setup shown "
+            "there."
+        )
+    key_hash = assistant_keys.hash_key(key)
+    for account in snap.get("assistant_keys", []):
+        if account["key_hash"] == key_hash:
+            return account
+    raise AssistantError(
+        "Husbandry Tracker doesn't recognise this Assistant Key. It may have been regenerated or "
+        "removed on the Account page, or the account disabled. If you've only just generated it, "
+        "wait a few seconds for Husbandry Tracker to share it, then try again."
+    )
+
+
+def _scoped(snap: dict, account: dict) -> dict:
+    """The snapshot as this account may see it, by ADR 0065's rules. The Admin sees everything. A
+    Keeper sees their own Enclosures with their Animals, Sensors and history, plus the Rooms holding
+    one of them and those Rooms' Sensors (read-only: a Room's Manual Sensors aren't theirs to log
+    to). The Knowledge Base is shared."""
+    scoped = {k: v for k, v in snap.items() if k != "assistant_keys"}
+    scoped["viewer"] = {"username": account["username"], "role": account["role"]}
+    scoped["_key_hash"] = account["key_hash"]
+    if account["role"] == "admin":
+        return scoped
+    enclosures = [e for e in snap["enclosures"] if e.get("owner_user_id") == account["user_id"]]
+    enclosure_ids = {e["id"] for e in enclosures}
+    room_ids = {e["room_id"] for e in enclosures if e["room_id"] is not None}
+    animals = [a for a in snap["animals"] if a["enclosure_id"] in enclosure_ids]
+    animal_ids = {a["id"] for a in animals}
+    # Plus each Enclosure's Fallback Sensor, which its Check-in reads from (also read-only).
+    fallback_ids = {e["fallback_sensor_id"] for e in enclosures if e.get("fallback_sensor_id")}
+    sensors = [s for s in snap.get("sensors", [])
+               if s["enclosure_id"] in enclosure_ids or s["id"] in fallback_ids
+               or (s["enclosure_id"] is None and s["room_id"] in room_ids)]
+    sensor_ids = {s["id"] for s in sensors}
+    scoped.update(
+        rooms=[r for r in snap["rooms"] if r["id"] in room_ids],
+        enclosures=enclosures,
+        animals=animals,
+        manual_sensors=[s for s in snap["manual_sensors"] if s["enclosure_id"] in enclosure_ids],
+        sensors=sensors,
+        care_events=[c for c in snap["care_events"] if c["enclosure_id"] in enclosure_ids],
+        enclosure_notes=[n for n in snap["enclosure_notes"] if n["enclosure_id"] in enclosure_ids],
+        animal_logs=[r for r in snap["animal_logs"] if r["animal_id"] in animal_ids],
+        shed_logs=[r for r in snap["shed_logs"] if r["animal_id"] in animal_ids],
+        manual_readings=[r for r in snap["manual_readings"] if r["sensor_id"] in sensor_ids],
+        reading_days=[r for r in snap.get("reading_days", []) if r["sensor_id"] in sensor_ids],
+    )
+    return scoped
+
+
+# The MCP server's "I'm in use" sign, for the key's "last used" on the Account page (ADR 0069): at
+# most this often, so a chat full of tool calls doesn't fill the Inbox.
+SEEN_EVERY = timedelta(minutes=10)
+_last_seen: dict[str, datetime] = {}
+
+
+def _mark_seen(key_hash: str) -> None:
+    now = datetime.now()
+    if key_hash in _last_seen and now - _last_seen[key_hash] < SEEN_EVERY:
+        return
+    _last_seen[key_hash] = now
+    try:
+        common.write_event(PLUGIN, "assistant", "assistant_seen", {}, assistant_key_hash=key_hash)
+    except OSError:
+        pass  # "last used" is a nicety; never fail a question over it
+
+
+def load_snapshot() -> dict:
+    """The Registry snapshot, scoped to the account whose Assistant Key this AI Assistant connected
+    with. Every tool reads through this, so none can see past that account."""
+    snap = _read_snapshot()
+    account = _account(snap)
+    _mark_seen(account["key_hash"])
+    return _scoped(snap, account)
+
+
+def _write(snap: dict, external_id: str, kind: str, payload: dict) -> None:
+    """Every event carries the key's hash, so Ingest can check it again (ADR 0069)."""
+    common.write_event(PLUGIN, external_id, kind, payload, assistant_key_hash=snap["_key_hash"])
+
+
+def _require_admin(snap: dict) -> None:
+    if snap["viewer"]["role"] != "admin":
+        raise AssistantError("Only the Admin can change the Knowledge Base. Tell the user to ask the Admin.")
 
 
 def _by_id(rows: list[dict], row_id: int, what: str) -> dict:
@@ -195,6 +291,7 @@ def overview(now: datetime | None = None) -> dict:
     rooms, _, _ = _names(snap)
     return {
         "as_of": snap["generated_at"],
+        "connected_as": snap["viewer"],
         "enclosures": [{
             "id": e["id"], "name": e["name"], "room": rooms.get(e["room_id"]),
             "enclosure_type": e["enclosure_type"], "bioactive": e["bioactive"],
@@ -455,7 +552,9 @@ def knowledge_base_change(category: str, values: dict, source: str, profile_key:
                           common_name: str | None = None) -> dict:
     """A proposed Knowledge Base change laid out field by field (current vs. from the source), for
     the Admin to accept in whole or in part. Writes nothing."""
-    change = _kb_change(load_snapshot(), category, values, source, profile_key, common_name)
+    snap = load_snapshot()
+    _require_admin(snap)
+    change = _kb_change(snap, category, values, source, profile_key, common_name)
     change.pop("row")
     if not any(c["changed"] for c in change["changes"]):
         change["note"] = "The Knowledge Base already has these values; there's nothing to change."
@@ -469,7 +568,9 @@ def update_knowledge_base(category: str, values: dict, source: str, confirmed: b
     the source's own value. profile_key changes that row; without it, a new row named common_name
     is added. Husbandry Tracker refuses it if the row was edited since the Admin saw it."""
     _require_confirmed(confirmed)
-    change = _kb_change(load_snapshot(), category, values, source, profile_key, common_name)
+    snap = load_snapshot()
+    _require_admin(snap)
+    change = _kb_change(snap, category, values, source, profile_key, common_name)
     accepted = {c["field"]: c["from_source"] for c in change["changes"] if c["changed"]}
     if not accepted:
         raise AssistantError("The Knowledge Base already has these values; nothing was queued.")
@@ -483,7 +584,7 @@ def update_knowledge_base(category: str, values: dict, source: str, confirmed: b
         if scientific_name and scientific_name.strip():
             payload["scientific_name"] = scientific_name.strip()
         scope = f"kb:{category}:new"
-    common.write_event(PLUGIN, scope, "kb_update", payload)
+    _write(snap, scope, "kb_update", payload)
     fields = ", ".join(c["label"] for c in change["changes"] if c["changed"])
     verb = "New Knowledge Base row" if profile_key is None else "Knowledge Base change"
     return _queued(f"{verb} for {change['species']}: {fields} (Source: {change['source']}).")
@@ -766,7 +867,7 @@ def log_care_event(enclosure_id: int, care_kind: str, confirmed: bool, when: str
                **({"note": note} if note else {}),
                **{k: v for k, v in feeding_fields.items() if v is not None},
                **({"occurred_at": _fmt(occurred)} if occurred else {})}
-    common.write_event(PLUGIN, _scope(enclosure_id, animal_id), "care_event", payload)
+    _write(snap, _scope(enclosure_id, animal_id), "care_event", payload)
     who = _animal(snap, animal_id)["name"] if animal_id is not None else enclosure["name"]
     return _queued(f"{care_kind.replace('_', '-').capitalize()} for {who}, {_fmt(occurred) or 'now'}.")
 
@@ -792,7 +893,7 @@ def log_animal_entry(animal_id: int, confirmed: bool, when: str | None = None, w
     occurred = parse_when(when)
     payload = {"animal_id": animal_id, **{k: v for k, v in values.items() if v is not None},
                **({"note": note} if note else {}), **({"occurred_at": _fmt(occurred)} if occurred else {})}
-    common.write_event(PLUGIN, _scope(animal_id=animal_id), "animal_log", payload)
+    _write(snap, _scope(animal_id=animal_id), "animal_log", payload)
     return _queued(f"Animal Log for {animal['name']}, {_fmt(occurred) or 'now'}.")
 
 
@@ -811,7 +912,7 @@ def log_shed(animal_id: int, completeness: str, confirmed: bool, when: str | Non
     payload = {"animal_id": animal_id, "completeness": completeness,
                **({"stuck_locations": stuck_locations} if stuck_locations else {}),
                **({"note": note} if note else {}), **({"occurred_at": _fmt(occurred)} if occurred else {})}
-    common.write_event(PLUGIN, _scope(animal_id=animal_id), "shed_log", payload)
+    _write(snap, _scope(animal_id=animal_id), "shed_log", payload)
     return _queued(f"{completeness.capitalize()} shed for {animal['name']}, {_fmt(occurred) or 'now'}.")
 
 
@@ -825,7 +926,7 @@ def log_enclosure_note(enclosure_id: int, note: str, confirmed: bool, when: str 
     occurred = parse_when(when)
     payload = {"enclosure_id": enclosure_id, "note": note.strip(),
                **({"occurred_at": _fmt(occurred)} if occurred else {})}
-    common.write_event(PLUGIN, _scope(enclosure_id), "enclosure_note", payload)
+    _write(snap, _scope(enclosure_id), "enclosure_note", payload)
     return _queued(f"Note on {enclosure['name']}, {_fmt(occurred) or 'now'}.")
 
 
@@ -847,5 +948,5 @@ def log_reading(sensor_id: int, values: dict[str, float], confirmed: bool, when:
         stored[READING_COLUMNS[key]] = round((value - 32) * 5 / 9, 2) if key == "temperature" else value
     occurred = parse_when(when)
     payload = {"sensor_id": sensor_id, "values": stored, **({"occurred_at": _fmt(occurred)} if occurred else {})}
-    common.write_event(PLUGIN, _scope(sensor_id=sensor_id), "manual_reading", payload)
+    _write(snap, _scope(sensor_id=sensor_id), "manual_reading", payload)
     return _queued(f"Reading on {sensor['label']}, {_fmt(occurred) or 'now'}.")

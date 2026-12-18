@@ -36,6 +36,47 @@
             </form>
         </section>
         {% endif %}
+        {% if assistant %}
+        <section class="admin-card view-data-section" id="assistant">
+            <h2>Connect Your AI Assistant</h2>
+            {# See CONTEXT.md: Connect Your AI Assistant, Assistant Key; ADR 0069; RHA-139. #}
+            <p class="help-text">Talk to your own AI Assistant ({{ assistant.vendor_labels|join(", ") }}) about your
+                animals: log care, catch up, ask what's overdue. Your <strong>Assistant Key</strong> lets it act as
+                you and only you: it sees and logs {% if is_admin(request) %}everything, as the Admin{% else %}only
+                your own Enclosures{% endif %}, and everything it logs shows "via AI Assistant".
+                {% if is_admin(request) %}Only your key can change the Knowledge Base.{% endif %}
+                Husbandry Tracker never changes your AI Assistant's settings itself.</p>
+            {% if assistant.new_key %}
+            <p class="error-banner">Copy your setup now. The key is in it, and it won't be shown again. Lost it? Make a new key.</p>
+            {% for vendor in assistant.vendors %}
+            <details class="assistant-vendor" {% if loop.first %}open{% endif %}>
+                <summary><strong>{{ vendor.label }}</strong></summary>
+                <ol>
+                    {% for step in vendor.steps %}<li>{{ step }}</li>{% endfor %}
+                </ol>
+                <p class="help-text">{{ vendor.setup_label }}:</p>
+                <pre class="assistant-setup"><code>{{ vendor.setup }}</code></pre>
+            </details>
+            {% endfor %}
+            {% elif assistant.has_key %}
+            <p>Your Assistant Key was made {{ assistant.created_at }}.
+                Last used: <strong>{{ assistant.last_used_at or "not yet" }}</strong>.</p>
+            {% else %}
+            <p>You don't have an Assistant Key yet.</p>
+            {% endif %}
+            <p><a href="/account/assistant/skill.zip">Download the skill bundle</a> (husbandry-assistant.zip)</p>
+            <form method="post" action="/account/assistant-key" class="inline-form"
+                  {% if assistant.has_key %}onsubmit="return confirm('Make a new key? The old one stops working right away, so you will need to paste the new setup into your AI Assistant.');"{% endif %}>
+                <button type="submit">{{ "Make a new key" if assistant.has_key else "Make an Assistant Key" }}</button>
+            </form>
+            {% if assistant.has_key %}
+            <form method="post" action="/account/assistant-key/remove" class="inline-form"
+                  onsubmit="return confirm('Remove your Assistant Key? Your AI Assistant will no longer reach Husbandry Tracker.');">
+                <button type="submit" class="danger-small">Remove key</button>
+            </form>
+            {% endif %}
+        </section>
+        {% endif %}
         {% if guest %}
         <section class="admin-card view-data-section" id="guest">
             <h2>Guest Account</h2>

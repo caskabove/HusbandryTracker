@@ -74,6 +74,11 @@ CREATE TABLE IF NOT EXISTS user (
     -- "receive every Alert" switch. Guests get no Alerts of their own.
     ntfy_topic      TEXT,
     receive_all_alerts INTEGER NOT NULL DEFAULT 0,
+    -- Assistant Key (see CONTEXT.md: Assistant Key; ADR 0069; RHA-139): only its SHA-256 hash, never
+    -- the key. Admin and Keepers only; a guest row never has one.
+    assistant_key_hash         TEXT UNIQUE,
+    assistant_key_created_at   TEXT,
+    assistant_key_last_used_at TEXT,
     CHECK ((role = 'guest') = (guest_of_user_id IS NOT NULL))
 );
 
@@ -214,7 +219,8 @@ CREATE TABLE IF NOT EXISTS enclosure_note (
     enclosure_id INTEGER NOT NULL REFERENCES enclosure(id) ON DELETE CASCADE,
     note         TEXT NOT NULL,
     occurred_at  TEXT NOT NULL DEFAULT (datetime('now')),
-    logged_by_user_id INTEGER REFERENCES user(id)  -- who logged it (NULL: before RHA-132)
+    logged_by_user_id INTEGER REFERENCES user(id),  -- who logged it (NULL: before RHA-132)
+    logged_via        TEXT  -- 'assistant' when the Husbandry Assistant logged it (ADR 0069); NULL otherwise
 );
 CREATE INDEX IF NOT EXISTS idx_enclosure_note_enclosure_time ON enclosure_note (enclosure_id, occurred_at);
 
@@ -263,7 +269,8 @@ CREATE TABLE IF NOT EXISTS animal_log (
     condition    TEXT CHECK (condition IN ('poor', 'ok', 'good', 'really_good')),
     note         TEXT,
     occurred_at  TEXT NOT NULL DEFAULT (datetime('now')),
-    logged_by_user_id INTEGER REFERENCES user(id)  -- who logged it (NULL: before RHA-132)
+    logged_by_user_id INTEGER REFERENCES user(id),  -- who logged it (NULL: before RHA-132)
+    logged_via        TEXT  -- 'assistant' when the Husbandry Assistant logged it (ADR 0069); NULL otherwise
 );
 CREATE INDEX IF NOT EXISTS idx_animal_log_animal_time ON animal_log (animal_id, occurred_at);
 
@@ -538,7 +545,8 @@ CREATE TABLE IF NOT EXISTS sensor_reading (
     magnesium_ppm  REAL,
     phosphate_ppm  REAL,
     tds_ppm        REAL,
-    logged_by_user_id INTEGER REFERENCES user(id)  -- who logged it (NULL: before RHA-132)
+    logged_by_user_id INTEGER REFERENCES user(id),  -- who logged it (NULL: before RHA-132)
+    logged_via        TEXT  -- 'assistant' when the Husbandry Assistant logged it (ADR 0069); NULL otherwise
 );
 CREATE INDEX IF NOT EXISTS idx_sensor_reading_sensor_time ON sensor_reading (sensor_id, recorded_at);
 
@@ -626,7 +634,8 @@ CREATE TABLE IF NOT EXISTS care_event (
     kind          TEXT NOT NULL CHECK (kind IN ('feeding', 'watering', 'spot_clean', 'deep_clean')),
     occurred_at   TEXT NOT NULL DEFAULT (datetime('now')),
     note          TEXT,
-    logged_by_user_id INTEGER REFERENCES user(id)  -- who logged it (NULL: before RHA-132)
+    logged_by_user_id INTEGER REFERENCES user(id),  -- who logged it (NULL: before RHA-132)
+    logged_via        TEXT  -- 'assistant' when the Husbandry Assistant logged it (ADR 0069); NULL otherwise
 );
 CREATE INDEX IF NOT EXISTS idx_care_event_enclosure_kind_time ON care_event (enclosure_id, kind, occurred_at);
 
@@ -658,7 +667,8 @@ CREATE TABLE IF NOT EXISTS shed_log (
     stuck_locations TEXT,
     note            TEXT,
     occurred_at     TEXT NOT NULL DEFAULT (datetime('now')),
-    logged_by_user_id INTEGER REFERENCES user(id)  -- who logged it (NULL: before RHA-132)
+    logged_by_user_id INTEGER REFERENCES user(id),  -- who logged it (NULL: before RHA-132)
+    logged_via        TEXT  -- 'assistant' when the Husbandry Assistant logged it (ADR 0069); NULL otherwise
 );
 CREATE INDEX IF NOT EXISTS idx_shed_log_animal_time ON shed_log (animal_id, occurred_at);
 

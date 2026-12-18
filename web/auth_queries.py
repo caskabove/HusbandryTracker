@@ -307,3 +307,42 @@ def set_alert_settings(user_id: int, ntfy_topic: str, receive_all_alerts: bool =
             raise ValueError("A Guest Account gets no Alerts of its own.")
         conn.execute("UPDATE user SET ntfy_topic = ?, receive_all_alerts = ? WHERE id = ?",
                      (ntfy_topic or None, int(receive_all_alerts and row["role"] == "admin"), user_id))
+
+
+# ---- Assistant Key (see CONTEXT.md: Assistant Key; ADR 0069; RHA-139) ----------------------------
+
+def get_assistant_key_info(user_id: int) -> dict:
+    """{"has_key", "created_at", "last_used_at"}: never the key, which isn't stored."""
+    with get_connection() as conn:
+        row = conn.execute("SELECT assistant_key_hash, assistant_key_created_at, assistant_key_last_used_at "
+                           "FROM user WHERE id = ?", (user_id,)).fetchone()
+    if row is None:
+        return {"has_key": False, "created_at": None, "last_used_at": None}
+    return {"has_key": row["assistant_key_hash"] is not None, "created_at": row["assistant_key_created_at"],
+            "last_used_at": row["assistant_key_last_used_at"]}
+
+
+def generate_assistant_key(user_id: int) -> str:
+    """A new Assistant Key for an active Admin or Keeper, replacing any old one, which stops working
+    at once. Returns the key: the only time it exists outside the AI Assistant's settings, since
+    only its hash is stored."""
+    from datetime import datetime
+
+    from assistant_keys import KEY_ROLES, hash_key, new_key
+
+    key = new_key()
+    with get_connection() as conn:
+        row = conn.execute("SELECT role, is_active FROM user WHERE id = ?", (user_id,)).fetchone()
+        if row is None or not row["is_active"] or row["role"] not in KEY_ROLES:
+            raise ValueError("Only the Admin and Keepers can have an Assistant Key. A Guest Account uses the app "
+                             "directly.")
+        conn.execute("UPDATE user SET assistant_key_hash = ?, assistant_key_created_at = ?, "
+                     "assistant_key_last_used_at = NULL WHERE id = ?",
+                     (hash_key(key), datetime.now().strftime("%Y-%m-%d %H:%M:%S"), user_id))
+    return key
+
+
+def remove_assistant_key(user_id: int) -> None:
+    with get_connection() as conn:
+        conn.execute("UPDATE user SET assistant_key_hash = NULL, assistant_key_created_at = NULL, "
+                     "assistant_key_last_used_at = NULL WHERE id = ?", (user_id,))

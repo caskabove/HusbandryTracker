@@ -44,6 +44,23 @@ def current_user_id() -> int | None:
     return user["id"] if user else None
 
 
+# How an entry is being logged: None for the app itself, "assistant" while Ingest applies an event
+# the Husbandry Assistant wrote with someone's Assistant Key (ADR 0069). Stored as logged_via.
+_via: ContextVar[str | None] = ContextVar("logged_via", default=None)
+
+
+def set_logged_via(via: str | None):
+    return _via.set(via)
+
+
+def reset_logged_via(token) -> None:
+    _via.reset(token)
+
+
+def current_logged_via() -> str | None:
+    return _via.get()
+
+
 def keeper_scope() -> int | None:
     """The user id to narrow by when the viewer is not the Admin; None means "see everything"
     (the Admin, or no request at all). A Guest Account sees its keeper's records, so it narrows by
@@ -269,7 +286,12 @@ def visible_scope(conn) -> tuple[set[int], set[int]] | None:
 def logged_by_sql(alias: str, enclosure_id_expr: str) -> str:
     """A SELECT column, `logged_by`: the username of whoever logged the entry, but only when that
     isn't the Enclosure's Owner (e.g. the Admin logging on a keeper's record), so a page shows
-    "by Sam" just where it tells you something. NULL for entries logged before RHA-132."""
-    return (f"CASE WHEN {alias}.logged_by_user_id IS NOT "
+    "by Sam" just where it tells you something. An entry the Husbandry Assistant logged always
+    says so, "Sam via AI Assistant", even on the Owner's own record (ADR 0069). NULL for entries
+    logged before RHA-132."""
+    username = f"(SELECT username FROM user WHERE id = {alias}.logged_by_user_id)"
+    return (f"CASE WHEN {alias}.logged_via = 'assistant' "
+            f"THEN COALESCE({username}, 'someone') || ' via AI Assistant' "
+            f"WHEN {alias}.logged_by_user_id IS NOT "
             f"(SELECT owner_user_id FROM enclosure WHERE id = {enclosure_id_expr}) "
-            f"THEN (SELECT username FROM user WHERE id = {alias}.logged_by_user_id) END AS logged_by")
+            f"THEN {username} END AS logged_by")

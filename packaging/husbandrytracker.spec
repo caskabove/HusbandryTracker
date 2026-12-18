@@ -18,7 +18,7 @@ from pathlib import Path
 
 from PyInstaller.building.api import COLLECT, EXE, MERGE, PYZ
 from PyInstaller.building.build_main import Analysis
-from PyInstaller.utils.hooks import collect_all, collect_submodules
+from PyInstaller.utils.hooks import collect_all, collect_submodules, copy_metadata
 
 REPO_ROOT = Path(SPECPATH).resolve().parent
 
@@ -82,9 +82,8 @@ HIDDEN_IMPORTS = (
     + collect_submodules("plugins.kasa_lan")
     # python-kasa picks protocol/transport classes per device family at runtime.
     + collect_submodules("kasa")
-    # Only its init is bundled for now, so Admin can list and activate it. Its MCP server runs
-    # under the AI Assistant, not this app; a frozen build of it comes with the Connect panel
-    # (RHA-139).
+    # Its init, so Admin can list and activate it. Its MCP server is its own exe below
+    # (HusbandryTrackerAssistant), started by the user's AI Assistant, not by this app.
     + ["plugins.husbandry_assistant.init"]
     # Named explicitly as well, so they're resolved through Analysis's own PATHEX even if
     # collect_submodules above ever comes back empty again.
@@ -136,6 +135,19 @@ a_ingest = _analysis("ingest/ingest.py")
 a_govee = _analysis("plugins/govee_ble/plugin.py")
 a_tuya = _analysis("plugins/tuya_lan/plugin.py")
 a_kasa = _analysis("plugins/kasa_lan/plugin.py")
+# The Husbandry Assistant's local MCP server (ADR 0068, ADR 0069): the AI Assistant starts it over
+# stdio with the path the Account page's Connect Your AI Assistant setup gives
+# (web/assistant_connect.py's FROZEN_SERVER_EXE). The mcp package and its dependencies only load
+# here; its version metadata is read at runtime.
+a_assistant = Analysis(
+    [str(REPO_ROOT / "plugins" / "husbandry_assistant" / "mcp_server.py")],
+    pathex=PATHEX,
+    binaries=EXTRA_BINARIES,
+    datas=copy_metadata("mcp"),
+    hiddenimports=HIDDEN_IMPORTS + collect_submodules("mcp") + ["plugins.husbandry_assistant.core"],
+    excludes=COMMON_EXCLUDES,
+    noarchive=False,
+)
 
 MERGE(
     (a_supervisor, "supervisor", "HusbandryTrackerSupervisor"),
@@ -144,6 +156,7 @@ MERGE(
     (a_govee, "plugin", "HusbandryTrackerGovee"),
     (a_tuya, "plugin", "HusbandryTrackerTuya"),
     (a_kasa, "plugin", "HusbandryTrackerKasa"),
+    (a_assistant, "mcp_server", "HusbandryTrackerAssistant"),
 )
 
 
@@ -175,6 +188,8 @@ exe_ingest = _exe(a_ingest, "HusbandryTrackerIngest", console=True)
 exe_govee = _exe(a_govee, "HusbandryTrackerGovee", console=True)
 exe_tuya = _exe(a_tuya, "HusbandryTrackerTuya", console=True)
 exe_kasa = _exe(a_kasa, "HusbandryTrackerKasa", console=True)
+# console=True: stdin/stdout are its MCP channel to the AI Assistant.
+exe_assistant = _exe(a_assistant, "HusbandryTrackerAssistant", console=True)
 
 COLLECT(
     exe_supervisor, a_supervisor.binaries, a_supervisor.zipfiles, a_supervisor.datas,
@@ -183,6 +198,7 @@ COLLECT(
     exe_govee, a_govee.binaries, a_govee.zipfiles, a_govee.datas,
     exe_tuya, a_tuya.binaries, a_tuya.zipfiles, a_tuya.datas,
     exe_kasa, a_kasa.binaries, a_kasa.zipfiles, a_kasa.datas,
+    exe_assistant, a_assistant.binaries, a_assistant.zipfiles, a_assistant.datas,
     strip=False,
     upx=False,
     name="HusbandryTracker",

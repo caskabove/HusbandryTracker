@@ -41,7 +41,14 @@ def _make_smart_plug(conn: sqlite3.Connection, plugin: str, external_id: str) ->
                          (plugin, external_id)).fetchone()["id"]
 
 
+# A Husbandry Assistant event must carry the hash of an active Admin's or Keeper's Assistant Key
+# (ADR 0069); _make_enclosure makes sure that Admin exists, so _care_event's events are accepted.
+ADMIN_KEY_HASH = "a" * 64
+
+
 def _make_enclosure(conn: sqlite3.Connection, name: str = "Snake Rack 3") -> int:
+    conn.execute("INSERT OR IGNORE INTO user (username, password_hash, role, assistant_key_hash) "
+                 "VALUES ('admin', 'x', 'admin', ?)", (ADMIN_KEY_HASH,))
     conn.execute("INSERT INTO enclosure (name) VALUES (?)", (name,))
     conn.commit()
     return conn.execute("SELECT id FROM enclosure WHERE name = ?", (name,)).fetchone()["id"]
@@ -59,6 +66,7 @@ def _care_event(enclosure_id: int, care_kind: str, plugin: str = "husbandry_assi
         "schema_version": 1, "plugin": plugin, "kind": "care_event",
         "external_id": "enclosure:" + str(enclosure_id), "observed_at": "2026-01-01 00:00:00",
         "payload": {"enclosure_id": enclosure_id, "care_kind": care_kind, **payload_extra},
+        **({"assistant_key_hash": ADMIN_KEY_HASH} if plugin == "husbandry_assistant" else {}),
     }
 
 

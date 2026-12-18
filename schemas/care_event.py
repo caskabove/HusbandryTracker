@@ -45,3 +45,4 @@ class CareEventRead(CareEventBase):
     id: int
     occurred_at: str
     logged_by_user_id: int | None = None  # who logged it, set by the app (RHA-132)
+    logged_via: str | None = None  # "assistant" when the Husbandry Assistant logged it (ADR 0069)

@@ -9,6 +9,9 @@ Run it from the install folder:
     .venv\\Scripts\\python.exe -m plugins.husbandry_assistant.mcp_server
 or by path (the install folder is put on sys.path below):
     .venv\\Scripts\\python.exe plugins\\husbandry_assistant\\mcp_server.py
+(the installed build has it as HusbandryTrackerAssistant.exe), with the account's Assistant Key in
+the HUSBANDRY_TRACKER_ASSISTANT_KEY environment variable (ADR 0069). The Account page's Connect
+Your AI Assistant panel gives each AI Assistant its ready-made setup.
 
 stdout is the MCP channel: nothing in here may print to it.
 """
@@ -29,7 +32,8 @@ from plugins.husbandry_assistant import core  # noqa: E402
 
 INSTRUCTIONS = """\
 Husbandry Tracker is the user's reptile/animal care logbook. These tools read their records and
-queue new entries. Rules that always apply:
+queue new entries, as the account whose Assistant Key you were connected with: you see and log
+only what that account may (overview says who). Rules that always apply:
 - Find Enclosures and Animals by name with `find`. If there's no match or several, ask; never guess.
 - Never record a value the user didn't say. You may estimate WHEN something happened, never WHAT.
 - Before any log_* call, show the user everything you're about to log (one combined list for the
@@ -50,7 +54,9 @@ queue new entries. Rules that always apply:
 - Care questions: Knowledge Base first (knowledge_base_lookup), and say the numbers come from it.
   Anything it doesn't cover may come from your own knowledge, labelled as such. Where the two
   disagree, the Knowledge Base value is the answer and you point out the difference.
-- Knowledge Base changes are the Admin's only. Use only the fields it has and only values the
+- If a tool says the Assistant Key is missing or not recognised, tell the user exactly that and to
+  check Connect Your AI Assistant on Husbandry Tracker's Account page; don't retry around it.
+- Knowledge Base changes are the Admin's only (the tools refuse anyone else's key). Use only the fields it has and only values the
   source states; never split one range into several. Show knowledge_base_change's field-by-field
   list and apply only what the Admin accepts. Husbandry Tracker never fetches a web page: you read
   it, or ask the user to paste the text.
@@ -59,7 +65,7 @@ queue new entries. Rules that always apply:
   already on the Dashboard.
 """
 
-server = MCPServer(name="Husbandry Tracker", instructions=INSTRUCTIONS, version="0.5.0")
+server = MCPServer(name="Husbandry Tracker", instructions=INSTRUCTIONS, version="0.6.0")
 
 _READ = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
 _WRITE = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False)

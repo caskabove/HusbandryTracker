@@ -507,7 +507,20 @@ instead of clicking through the Care card. It can log Feedings, Waterings, clean
 sheds, Enclosure Notes and Manual Sensor readings, including ones from earlier days. Husbandry
 Tracker never runs an AI of its own, and nothing is shared until you turn this on.
 
-- **Turning it on:** Admin → Plugins → **Husbandry Assistant** → **Activate**.
+- **Turning it on:** the Admin activates it once: Admin → Plugins → **Husbandry Assistant** →
+  **Activate**. Then each person who wants to use it connects their own AI Assistant from their
+  own **Account** page (see below).
+- **Connecting your assistant:** on your **Account** page, open **Connect Your AI Assistant** and
+  click **Make an Assistant Key**. You get short steps for Claude Desktop and Claude Code, each
+  with its connection setup ready to paste and your key already in it, plus the **skill bundle**
+  to download. Copy the setup straight away: the key is shown only that once. Husbandry Tracker
+  never changes your assistant's settings for you. Once your assistant has answered a question,
+  **Last used** on the Account page fills in, so you know it's connected.
+- **Your key is you.** The assistant sees and logs only what you can in the app (a Keeper, only
+  their own Enclosures), and everything it logs shows "via AI Assistant" next to your name. Only
+  the Admin's key can change the Knowledge Base. Lost your key, or think someone else has it?
+  Click **Make a new key**: the old one stops working at once (anything it sent that hasn't been
+  applied yet is refused too). Guest Accounts don't get a key.
 - **Nothing is logged without you.** The assistant always shows you one list of everything it's
   about to log and waits for your go-ahead. If something looks already logged, it shows you the
   existing entry and asks.
@@ -537,9 +550,6 @@ Tracker never runs an AI of its own, and nothing is shared until you turn this o
   address its values came from, or "told by Admin", and the day it was set. Built-in species start
   with the original seed document. If you change a value on the Knowledge Base page without
   entering a new Source, it becomes "told by Admin".
-- **Connecting your assistant** from your Account page is coming in a later version. Until then,
-  it's for people running from source: see [Connecting an AI Assistant](#connecting-an-ai-assistant)
-  in Appendix A.
 
 **Used Log Husbandry before?** It's been replaced by the Husbandry Assistant. If it was on, the
 upgrade turns the Husbandry Assistant on in its place and removes the old `/log_husbandry`
@@ -907,18 +917,12 @@ from other devices or the internet).
 ### Connecting an AI Assistant
 
 After activating the Husbandry Assistant (see [4.9](#49-optional-logging-care-by-talking-to-your-own-ai-assistant)),
-point your AI Assistant at its local connection (an MCP server). For Claude Code, run this once
-from a Command Prompt in the project folder (`%CD%` fills in the folder's full path):
-
-```
-claude mcp add husbandry-tracker -- "%CD%\.venv\Scripts\python.exe" "%CD%\plugins\husbandry_assistant\mcp_server.py"
-```
-
-Any other assistant that supports local MCP servers takes the same command, run over stdio: the
-project's `.venv\Scripts\python.exe` followed by the full path to
-`plugins\husbandry_assistant\mcp_server.py`. For better results, also give it the files in
-`plugins\husbandry_assistant\skill\`:
-`SKILL.md` first, then `abilities\log.md`.
+use **Connect Your AI Assistant** on your Account page: running from source, its setups point at
+the project's `.venv\Scripts\python.exe` and `plugins\husbandry_assistant\mcp_server.py` instead
+of the installed `HusbandryTrackerAssistant.exe`. Any other assistant that supports local MCP
+servers takes the same command, run over stdio, with your Assistant Key in the
+`HUSBANDRY_TRACKER_ASSISTANT_KEY` environment variable, plus the files of the skill bundle
+(`SKILL.md` first).
 
 Husbandry Tracker must have run for a few seconds since you activated the Plugin, so the assistant
 has a snapshot of your records to read.

@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from active_plugins import is_plugin_active
 from db.db import get_connection
 from schemas import enclosure_types as et
-from web.ownership import current_user_id, scope_sql, keeper_scope
+from web.ownership import current_logged_via, current_user_id, scope_sql, keeper_scope
 
 CARE_EVENT_KINDS = ["feeding", "watering", "spot_clean", "deep_clean"]
 
@@ -481,9 +481,9 @@ def log_care_event(enclosure_id: int, kind: str, note: str | None = None, occurr
     occurred_at = _normalize_datetime_local(occurred_at)
     with get_connection() as conn:
         cur = conn.execute(
-            """INSERT INTO care_event (enclosure_id, animal_id, kind, occurred_at, note, logged_by_user_id)
-               VALUES (?, ?, ?, ?, ?, ?)""",
-            (enclosure_id, animal_id, kind, occurred_at, note, current_user_id()),
+            """INSERT INTO care_event (enclosure_id, animal_id, kind, occurred_at, note, logged_by_user_id, logged_via)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (enclosure_id, animal_id, kind, occurred_at, note, current_user_id(), current_logged_via()),
         )
         return cur.lastrowid
 
@@ -509,9 +509,9 @@ def log_reading(sensor_id: int, values: dict[str, float | None], recorded_at: st
     placeholders = ", ".join("?" for _ in columns)
     with get_connection() as conn:
         conn.execute(
-            f"""INSERT INTO sensor_reading (sensor_id, recorded_at, {column_list}, logged_by_user_id)
-                VALUES (?, ?, {placeholders}, ?)""",
-            (sensor_id, recorded_at, *provided.values(), current_user_id()),
+            f"""INSERT INTO sensor_reading (sensor_id, recorded_at, {column_list}, logged_by_user_id, logged_via)
+                VALUES (?, ?, {placeholders}, ?, ?)""",
+            (sensor_id, recorded_at, *provided.values(), current_user_id(), current_logged_via()),
         )
 
 
