@@ -3,8 +3,9 @@ ADR 0069; RHA-139): what the Account page hands a keeper to hook their own AI As
 Husbandry Assistant.
 
 For each AI Assistant on the list: a few short steps, and the connection setup to paste, with the
-keeper's Assistant Key already filled in. Husbandry Tracker never edits another app's settings
-files itself. Adding an AI Assistant means adding one entry to vendors().
+keeper's Assistant Key already filled in: the by-hand route. The Install buttons
+(web/assistant_install.py, ADR 0070) do the same for them on request. Adding an AI Assistant means
+adding one entry to vendors().
 
 The skill bundle is the Husbandry Assistant's skill folder, zipped as a `husbandry-assistant/`
 folder, which is the shape both Claude Desktop's skill upload and Claude Code's skills folder take.

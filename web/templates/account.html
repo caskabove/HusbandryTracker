@@ -136,8 +136,52 @@
                 animals: log care, catch up, ask what's overdue. Your <strong>Assistant Key</strong> lets it act as
                 you and only you: it sees and logs {% if is_admin(request) %}everything, as the Admin{% else %}only
                 your own Enclosures{% endif %}, and everything it logs shows "via AI Assistant".
-                {% if is_admin(request) %}Only your key can change the Knowledge Base.{% endif %}
-                Husbandry Tracker never changes your AI Assistant's settings itself.</p>
+                {% if is_admin(request) %}Only your key can change the Knowledge Base.{% endif %}</p>
+            {# Install on this computer (ADR 0070): only when clicked, and only Husbandry Tracker's own entries. #}
+            <h3>Install on this computer</h3>
+            <p class="help-text">Puts the Husbandry Assistant into the AI Assistant on the computer running
+                Husbandry Tracker, with a new Assistant Key it never shows. Only Husbandry Tracker's own skill
+                folder and connection entry are touched, and only when you click.
+                {% if assistant.remote %}<strong>You're on another device: this installs on the computer running
+                Husbandry Tracker, not this one.</strong>{% endif %}</p>
+            <table class="assistant-install">
+                {% for row in assistant.install %}
+                <tr>
+                    <td><strong>{{ row.label }}</strong></td>
+                    <td>
+                        {% if not row.available %}Not installed on this computer.
+                        {% else %}
+                        {% if row.skill is not none %}Skill:
+                            {% if row.skill == "current" %}installed &check;{% elif row.skill == "outdated" %}an older version{% elif row.skill == "not ours" %}a different skill has its folder{% else %}not installed{% endif %}.
+                        {% endif %}
+                        Connection:
+                            {% if row.connection == "yours" %}installed &check; (you)
+                            {% elif row.connection == "other" %}connected as <strong>{{ row.owner }}</strong>
+                            {% elif row.connection == "stale" %}has an old key that no longer works
+                            {% else %}not installed{% endif %}.
+                        {% if row.key == "claude_desktop" %}<br><span class="help-text">Its skill is added by hand: download
+                            the bundle below, then in Claude Desktop open Settings, Capabilities and upload it under Skills.</span>{% endif %}
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if row.available %}
+                        <form method="post" action="/account/assistant/install" class="inline-form"
+                              onsubmit="return confirm('{% if row.connection == "other" %}This computer\'s {{ row.label }} is connected as another account. Replace it with yours? {% endif %}Install for {{ row.label }}? This makes you a new Assistant Key; anything you set up by hand with your old key stops working.');">
+                            <input type="hidden" name="target" value="{{ row.key }}">
+                            <button type="submit">{{ "Reinstall" if row.connection == "yours" and row.skill in (none, "current") else "Install" }}</button>
+                        </form>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </table>
+            {% if assistant.install|selectattr("connection", "equalto", "yours")|list %}
+            <form method="post" action="/account/assistant/uninstall" class="inline-form"
+                  onsubmit="return confirm('Remove the Husbandry Assistant from this computer\'s AI Assistants? Your key stays.');">
+                <button type="submit" class="danger-small">Remove from this computer</button>
+            </form>
+            {% endif %}
+            <h3>Or set it up by hand</h3>
             {% if assistant.new_key %}
             <p class="error-banner">Copy your setup now. The key is in it, and it won't be shown again. Lost it? Make a new key.</p>
             {% for vendor in assistant.vendors %}
@@ -158,12 +202,17 @@
             {% endif %}
             <p><a href="/account/assistant/skill.zip">Download the skill bundle</a> (husbandry-assistant.zip)</p>
             <form method="post" action="/account/assistant-key" class="inline-form"
-                  {% if assistant.has_key %}onsubmit="return confirm('Make a new key? The old one stops working right away, so you will need to paste the new setup into your AI Assistant.');"{% endif %}>
+                  {% if assistant.has_key %}onsubmit="return confirm('Make a new key? The old one stops working right away. Connections Install put on this computer get the new key; anything set up by hand needs the new setup pasted in.');"{% endif %}>
                 <button type="submit">{{ "Make a new key" if assistant.has_key else "Make an Assistant Key" }}</button>
+                <span class="help-text">(shows the key once, in setups to paste)</span>
             </form>
             {% if assistant.has_key %}
             <form method="post" action="/account/assistant-key/remove" class="inline-form"
                   onsubmit="return confirm('Remove your Assistant Key? Your AI Assistant will no longer reach Husbandry Tracker.');">
+                {% if assistant.install|selectattr("connection", "equalto", "yours")|list %}
+                <label class="checkbox"><input type="checkbox" name="also_uninstall" value="true" checked>
+                    Also remove it from this computer's AI Assistants</label>
+                {% endif %}
                 <button type="submit" class="danger-small">Remove key</button>
             </form>
             {% endif %}

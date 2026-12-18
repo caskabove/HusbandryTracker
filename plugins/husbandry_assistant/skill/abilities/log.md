@@ -1,6 +1,6 @@
 # Log
 
-Records care the user can put a time on. Read the primary entry (`SKILL.md`) first: its rules
+Records care the user can put a time on. Read the primary entry (`SKILL.md`, one folder up from this file) first: its rules
 and its one combined review apply here too.
 
 ## What Log records
@@ -35,7 +35,7 @@ Work out a `when` for every entry. Use today's date for "today"/"this morning" a
 - The user said only a day ("yesterday", "on Tuesday"): a bare `"YYYY-MM-DD"`, which lands at
   Afternoon, the same as entering it in View Data.
 - The user can't say even roughly when ("at some point", "a few times this week" with no days):
-  that's Reconcile (`abilities/reconcile.md`), not Log. Don't invent a day.
+  that's Reconcile (`reconcile.md`, next to this file), not Log. Don't invent a day.
 
 ### Slot Spread
 

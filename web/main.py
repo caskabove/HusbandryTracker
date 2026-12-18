@@ -46,6 +46,7 @@ from web.setup import router as setup_router
 from ingest import alerts
 from web.status import care_interval_status, target_range_status
 from web import assistant_connect
+from web import assistant_install
 from web import mailer
 from web import phone_alerts
 from web import status_report
@@ -200,7 +201,11 @@ def _account_response(request: Request, notice: str | None = None, error: str | 
         assistant = {**auth_q.get_assistant_key_info(user["id"]),
                      "vendor_labels": assistant_connect.vendor_labels(),
                      "vendors": assistant_connect.vendors(new_assistant_key) if new_assistant_key else None,
-                     "new_key": new_assistant_key}
+                     "new_key": new_assistant_key,
+                     # Install on this computer (ADR 0070): what's there now, and whose it is.
+                     "install": assistant_install.status(auth_q.assistant_key_owners(),
+                                                         auth_q.get_assistant_key_hash(user["id"])),
+                     "remote": not _is_local_request(request)}
     alerts_user = auth_q.get_user_by_id(user["id"]) if guest is not None else None
     phone = None
     if alerts_user is not None and alerts_user["ntfy_topic"]:
@@ -272,31 +277,97 @@ def _assistant_available(request: Request) -> None:
         raise HTTPException(status_code=404, detail="The Husbandry Assistant isn't activated.")
 
 
+def _is_local_request(request: Request) -> bool:
+    host = request.client.host if request.client else ""
+    return host in ("127.0.0.1", "::1", "localhost", "testclient")
+
+
+def _refresh_note(updated: list[str], failed: list[str]) -> str:
+    note = f" Also gave the new key to {', '.join(updated)} here." if updated else ""
+    if failed:
+        note += f" Couldn't update {', '.join(failed)}: install it again below."
+    return note
+
+
 @app.post("/account/assistant-key")
 def account_generate_assistant_key(request: Request):
     """A new Assistant Key, shown once on the page this returns (not a redirect, so it never lands
     in the address bar or history), inside each AI Assistant's ready-to-paste setup. Replaces any
-    old key, which stops working at once (ADR 0069)."""
+    old key, which stops working at once (ADR 0069), except in connections on this computer that
+    Install put there: those get the new key (ADR 0070)."""
     _assistant_available(request)
     user = request.state.user
+    old_holders = assistant_install.holding(auth_q.get_assistant_key_hash(user["id"]))
     try:
         key = auth_q.generate_assistant_key(user["id"])
     except ValueError as exc:
         return RedirectResponse(url=f"/account?error={quote(str(exc))}#assistant", status_code=303)
     auth_q.log_audit("assistant_key_generated", actor_user_id=user["id"])
+    note = _refresh_note(*assistant_install.refresh(old_holders, key))
     response = _account_response(request, notice="New Assistant Key made. Copy your setup now: the key "
-                                                 "isn't shown again.", new_assistant_key=key)
+                                                 "isn't shown again." + note, new_assistant_key=key)
     response.headers["Cache-Control"] = "no-store"
     return response
 
 
 @app.post("/account/assistant-key/remove")
-def account_remove_assistant_key(request: Request):
+def account_remove_assistant_key(request: Request, also_uninstall: bool = Form(False)):
     user = request.state.user
+    removed = []
+    if also_uninstall:
+        try:
+            removed = assistant_install.remove_for(auth_q.get_assistant_key_hash(user["id"]))
+        except (assistant_install.InstallError, OSError):
+            removed = []
     auth_q.remove_assistant_key(user["id"])
     auth_q.log_audit("assistant_key_removed", actor_user_id=user["id"])
-    return RedirectResponse(url=f"/account?notice={quote('Assistant Key removed. Your AI Assistant can no longer reach Husbandry Tracker.')}#assistant",
+    notice = "Assistant Key removed. Your AI Assistant can no longer reach Husbandry Tracker."
+    if removed:
+        notice += f" Also removed it from {', '.join(removed)} on this computer."
+    return RedirectResponse(url=f"/account?notice={quote(notice)}#assistant", status_code=303)
+
+
+@app.post("/account/assistant/install")
+def account_install_assistant(request: Request, target: str = Form("")):
+    """Install on this computer (ADR 0070): a fresh key, written straight into the chosen AI
+    Assistant (and, for Claude Code, the skill too), never shown. Connections here that held the
+    old key get the new one. If the install fails, the old key is put back."""
+    _assistant_available(request)
+    user = request.state.user
+    if target not in assistant_install.TARGETS:
+        return RedirectResponse(url=f"/account?error={quote('Unknown AI Assistant.')}#assistant", status_code=303)
+    old_hash = auth_q.get_assistant_key_hash(user["id"])
+    old_created = auth_q.get_assistant_key_info(user["id"])["created_at"]
+    old_holders = [t for t in assistant_install.holding(old_hash) if t != target]
+    try:
+        key = auth_q.generate_assistant_key(user["id"])
+    except ValueError as exc:
+        return RedirectResponse(url=f"/account?error={quote(str(exc))}#assistant", status_code=303)
+    label = assistant_install.LABELS[target]
+    try:
+        assistant_install.install(target, key)
+    except (assistant_install.InstallError, OSError) as exc:
+        auth_q.restore_assistant_key(user["id"], old_hash, old_created)
+        return RedirectResponse(url="/account?error=" + quote(f"Couldn't install for {label}: {exc}") + "#assistant",
+                                status_code=303)
+    auth_q.log_audit("assistant_installed", actor_user_id=user["id"], detail=label)
+    note = _refresh_note(*assistant_install.refresh(old_holders, key))
+    restart = "Start a new Claude Code session" if target == assistant_install.CLAUDE_CODE else \
+        "Quit Claude Desktop completely (from the system tray too) and open it again"
+    return RedirectResponse(url="/account?notice=" + quote(f"Installed for {label}. {restart}, then ask what's overdue." + note) + "#assistant",
                             status_code=303)
+
+
+@app.post("/account/assistant/uninstall")
+def account_uninstall_assistant(request: Request):
+    """Take this account's connections (and Claude Code's skill) off this computer; the key stays."""
+    user = request.state.user
+    try:
+        removed = assistant_install.remove_for(auth_q.get_assistant_key_hash(user["id"]))
+    except (assistant_install.InstallError, OSError) as exc:
+        return RedirectResponse(url=f"/account?error={quote(str(exc))}#assistant", status_code=303)
+    message = f"Removed from {', '.join(removed)} on this computer." if removed else "Nothing of yours was installed here."
+    return RedirectResponse(url=f"/account?notice={quote(message)}#assistant", status_code=303)
 
 
 @app.get("/account/assistant/skill.zip")

@@ -68,3 +68,17 @@ def temp_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> sqlite3.Connecti
         yield conn
     finally:
         conn.close()
+
+
+@pytest.fixture(autouse=True)
+def _no_real_ai_assistants(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """web/assistant_install.py reads and writes Claude Code's and Claude Desktop's settings under the
+    user's home folder (ADR 0070). Every test gets an empty throwaway home instead, and no `claude`
+    command, so no test can see or change the real ones."""
+    fake_home = tmp_path_factory.mktemp("home")
+    monkeypatch.setenv("USERPROFILE", str(fake_home))
+    monkeypatch.setenv("APPDATA", str(fake_home / "AppData" / "Roaming"))
+    monkeypatch.setenv("LOCALAPPDATA", str(fake_home / "AppData" / "Local"))
+    import web.assistant_install as assistant_install
+    monkeypatch.setattr(assistant_install.shutil, "which", lambda name, *a, **k: None)
+    return fake_home

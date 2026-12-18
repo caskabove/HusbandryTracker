@@ -510,12 +510,21 @@ Tracker never runs an AI of its own, and nothing is shared until you turn this o
 - **Turning it on:** the Admin activates it once: Admin → Plugins → **Husbandry Assistant** →
   **Activate**. Then each person who wants to use it connects their own AI Assistant from their
   own **Account** page (see below).
-- **Connecting your assistant:** on your **Account** page, open **Connect Your AI Assistant** and
-  click **Make an Assistant Key**. You get short steps for Claude Desktop and Claude Code, each
-  with its connection setup ready to paste and your key already in it, plus the **skill bundle**
-  to download. Copy the setup straight away: the key is shown only that once. Husbandry Tracker
-  never changes your assistant's settings for you. Once your assistant has answered a question,
-  **Last used** on the Account page fills in, so you know it's connected.
+- **Connecting your assistant:** on your **Account** page, open **Connect Your AI Assistant**.
+  The easy way is **Install on this computer**: click **Install** next to Claude Code or Claude
+  Desktop. Husbandry Tracker puts the Husbandry Assistant into that AI Assistant on the computer
+  running Husbandry Tracker, with a new key you never need to see. For Claude Code that's
+  everything; start a new session and type `/husbandry-assistant what's overdue?`. For Claude
+  Desktop, also download the **skill bundle** and upload it in Claude Desktop under Settings →
+  Capabilities → Skills, then quit Claude Desktop completely and open it again. The panel shows
+  what's installed and as whom; **Remove from this computer** takes it out again.
+  - **By hand instead:** click **Make an Assistant Key** to get each AI Assistant's setup to
+    paste, with your key in it, plus short steps. Copy it straight away: the key is shown only
+    that once. When unzipping the skill bundle for Claude Code, make sure you end up with
+    `.claude\skills\husbandry-assistant\SKILL.md` and not an extra folder in between.
+
+  Once your assistant has answered a question, **Last used** on the Account page fills in, so you
+  know it's connected.
 - **Your key is you.** The assistant sees and logs only what you can in the app (a Keeper, only
   their own Enclosures), and everything it logs shows "via AI Assistant" next to your name. Only
   the Admin's key can change the Knowledge Base. Lost your key, or think someone else has it?
