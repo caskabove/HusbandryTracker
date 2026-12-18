@@ -1,7 +1,7 @@
 # Knowledge Base
 
 Answers care questions from the user's own Knowledge Base, compares the answer with their setup,
-and, for the Admin, updates the Knowledge Base. Read the primary entry (`SKILL.md`) first.
+and, for the Admin, updates the Knowledge Base. Read the primary entry (`SKILL.md`, one folder up from this file) first.
 
 ## Answering: Knowledge Base first
 

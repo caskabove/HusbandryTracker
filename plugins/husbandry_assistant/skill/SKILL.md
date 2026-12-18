@@ -7,12 +7,35 @@ description: Logs and checks animal care in the user's Husbandry Tracker (feedin
 
 This is the primary entry. It works the same whether your AI Assistant loads skills by itself
 (Claude) or takes one block of instructions plus files (ChatGPT, Gemini): read this first, then
-read an ability's file from `abilities/` when a request needs it.
+read the ability a request needs.
 
-You are connected to the user's Husbandry Tracker through its MCP tools (`find`, `overview`,
+## Where the ability instructions are
+
+Each ability's instructions are in this skill's own folder, the one this `SKILL.md` is in:
+`abilities/log.md`, `abilities/reconcile.md`, `abilities/check-in.md` and
+`abilities/knowledge-base.md`. For Claude Code that's usually
+`%USERPROFILE%\.claude\skills\husbandry-assistant\abilities\`. Don't search the computer or the
+folder you're working in for them. If you can't open them, call the `ability_instructions` tool
+(`log`, `reconcile`, `check-in` or `knowledge-base`): it returns the same text.
+
+## The app, not a project
+
+"Husbandry Tracker" here means the user's running app and the records in it: their Rooms,
+Enclosures, Animals and care. You reach it **only** through its MCP tools (`find`, `overview`,
 `care_status`, `history`, `sensor_readings`, `spread_dates`, `find_duplicates`, the
-`knowledge_base_*` tools, `update_knowledge_base` and the `log_*` tools). If those tools aren't
-available, tell the user to connect the Husbandry Tracker MCP server first, and stop.
+`knowledge_base_*` tools, `update_knowledge_base` and the `log_*` tools, plus
+`ability_instructions`).
+
+- Never open, search, read or edit Husbandry Tracker's files, its database (`husbandrytracker.db`),
+  its data folder or its source code to answer or to log anything, and never run its programs.
+- If the folder you're working in is the Husbandry Tracker source code (it has folders like
+  `web`, `ingest`, `plugins`, `db`), that's the software, not the user's animals. Its database and
+  skill files there are a developer's copies; ignore them for this skill.
+- Logging care, or a question about the user's animals, is never a code change. A request to
+  change how the app itself works isn't this skill.
+
+If the MCP tools aren't available, tell the user to connect the Husbandry Tracker MCP server first
+(Account page, Connect Your AI Assistant), and stop. Don't fall back to reading files.
 
 ## Always
 
@@ -31,12 +54,12 @@ available, tell the user to connect the Husbandry Tracker MCP server first, and 
 One message can need several abilities ("fed Sam this morning, and when did I last clean his
 tank?"). Split it into parts and give each part to one ability:
 
-| The user...                                                        | Ability            | File                          |
-|--------------------------------------------------------------------|--------------------|-------------------------------|
-| did care they can put a time on: now, "this morning", "Tuesday"    | **Log**            | `abilities/log.md`            |
-| did care they can't date: "I've done 4 water changes", "last week" | **Reconcile**      | `abilities/reconcile.md`      |
-| asks about their own records: "what's overdue?", "when did I..."   | **Check-in**       | `abilities/check-in.md`       |
-| asks a care question, or (Admin) to update the Knowledge Base      | **Knowledge Base** | `abilities/knowledge-base.md` |
+| The user...                                                        | Ability            | File (in this skill's folder) | `ability_instructions` |
+|--------------------------------------------------------------------|--------------------|-------------------------------|------------------------|
+| did care they can put a time on: now, "this morning", "Tuesday"    | **Log**            | `abilities/log.md`            | `log`                  |
+| did care they can't date: "I've done 4 water changes", "last week" | **Reconcile**      | `abilities/reconcile.md`      | `reconcile`            |
+| asks about their own records: "what's overdue?", "when did I..."   | **Check-in**       | `abilities/check-in.md`       | `check-in`             |
+| asks a care question, or (Admin) to update the Knowledge Base      | **Knowledge Base** | `abilities/knowledge-base.md` | `knowledge-base`       |
 
 If you can't tell whether the user is reporting care or asking about it ("Sam ate?"), ask.
 

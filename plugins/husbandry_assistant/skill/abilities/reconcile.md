@@ -2,7 +2,7 @@
 
 Catches up care the user can't pin to a day: a count ("I've done 4 water changes"), a fuzzy span
 ("I fed Sam sometime last week"), or "I can't remember if I logged it". It's for the keeper who
-checks in about once a week. Read the primary entry (`SKILL.md`) first: its rules and its one
+checks in about once a week. Read the primary entry (`SKILL.md`, one folder up from this file) first: its rules and its one
 combined review apply here too.
 
 Reconcile is the only ability that estimates times, so every estimate is shown, marked as

@@ -1,7 +1,7 @@
 # Check-in
 
 Answers questions about the user's own records: what's due, when something was last done, how
-an Animal has been eating, how warm a tank has been running. Read the primary entry (`SKILL.md`)
+an Animal has been eating, how warm a tank has been running. Read the primary entry (`SKILL.md`, one folder up from this file)
 first.
 
 **Check-in never writes.** It never calls a `log_*` tool. If the answer leads the user to report

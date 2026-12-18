@@ -28,12 +28,20 @@ from mcp.server.mcpserver import MCPServer  # noqa: E402
 from mcp.server.mcpserver.exceptions import ToolError  # noqa: E402
 from mcp.types import ToolAnnotations  # noqa: E402
 
+from app_paths import APP_ROOT  # noqa: E402
 from plugins.husbandry_assistant import core  # noqa: E402
+
+# The skill's ability files, as shipped with this install (packaging/husbandrytracker.spec).
+ABILITIES_DIR = APP_ROOT / "plugins" / "husbandry_assistant" / "skill" / "abilities"
 
 INSTRUCTIONS = """\
 Husbandry Tracker is the user's reptile/animal care logbook. These tools read their records and
 queue new entries, as the account whose Assistant Key you were connected with: you see and log
-only what that account may (overview says who). Rules that always apply:
+only what that account may (overview says who). These tools are the only way to the user's
+records: never read or edit Husbandry Tracker's files, database or source code instead, even if
+your working folder is the Husbandry Tracker source (that's the software, not the user's animals).
+For an ability's full instructions (log, reconcile, check-in, knowledge-base), call
+ability_instructions. Rules that always apply:
 - Find Enclosures and Animals by name with `find`. If there's no match or several, ask; never guess.
 - Never record a value the user didn't say. You may estimate WHEN something happened, never WHAT.
 - Before any log_* call, show the user everything you're about to log (one combined list for the
@@ -65,7 +73,7 @@ only what that account may (overview says who). Rules that always apply:
   already on the Dashboard.
 """
 
-server = MCPServer(name="Husbandry Tracker", instructions=INSTRUCTIONS, version="0.6.0")
+server = MCPServer(name="Husbandry Tracker", instructions=INSTRUCTIONS, version="0.7.0")
 
 _READ = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
 _WRITE = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False)
@@ -238,6 +246,19 @@ def log_reading(sensor_id: int, values: dict[str, float], confirmed: bool, when:
     "temperature", "humidity", "ph") to what the user measured; temperature in °F. Requires
     confirmed=true after the user approved it."""
     return core.log_reading(sensor_id, values, confirmed, when)
+
+
+@_tool(_READ)
+def ability_instructions(ability: Literal["log", "reconcile", "check-in", "knowledge-base"]) -> str:
+    """The Husbandry Assistant skill's full instructions for one ability: log (care the user can put
+    a time on), reconcile (care they can't date), check-in (questions about their records) or
+    knowledge-base (care questions; Admin updates). The same text as the skill's abilities/ files,
+    for when those can't be opened."""
+    try:
+        return (ABILITIES_DIR / f"{ability}.md").read_text(encoding="utf-8")
+    except OSError:
+        raise core.AssistantError(f"This install's {ability} instructions are missing; reinstall "
+                                  "Husbandry Tracker.") from None
 
 
 def main() -> None:
