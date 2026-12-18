@@ -16,7 +16,7 @@ import json
 from datetime import date, datetime, timedelta
 
 import plugins.common as common
-from web.status import care_interval_status
+from web.status import care_interval_status, target_range_status
 
 PLUGIN = "husbandry_assistant"
 
@@ -164,6 +164,11 @@ def find(name: str) -> dict:
         "manual_sensors": [{"id": s["id"], "label": s["label"], "enclosure_id": s["enclosure_id"],
                             "enclosure": enclosures.get(s["enclosure_id"]), "room": rooms.get(s["room_id"])}
                            for s in match(snap["manual_sensors"], "label")],
+        # Every Sensor, Smart ones too, for reading questions (sensor_readings); only a Manual
+        # Sensor above can be logged to.
+        "sensors": [{"id": s["id"], "label": s["label"], "tracking_mode": s["tracking_mode"],
+                     "enclosure": enclosures.get(s["enclosure_id"]), "room": rooms.get(s["room_id"])}
+                    for s in match(snap.get("sensors", []), "label")],
     }
 
 
@@ -253,6 +258,70 @@ def history(record_type: str = "care_event", enclosure_id: int | None = None, an
     out.sort(key=lambda r: r["occurred_at"], reverse=True)
     return {"as_of": snap["generated_at"], "covers_days": snap["history_days"],
             "records": out[:max(1, limit)], "total": len(out)}
+
+
+def _sensor_report(sensor: dict, snap: dict, start_day: str, fallback_for: str | None) -> dict:
+    days_by_metric: dict[str, list[dict]] = {}
+    for row in snap.get("reading_days", []):
+        if row["sensor_id"] == sensor["id"] and row["day"] >= start_day:
+            days_by_metric.setdefault(row["metric"], []).append(
+                {k: row[k] for k in ("day", "min", "avg", "max", "count")})
+    metrics = []
+    for metric in sensor["metrics"]:
+        days = days_by_metric.get(metric["key"], [])
+        latest = dict(metric["latest"]) if metric["latest"] else None
+        if latest is not None and fallback_for is None:
+            # The Dashboard's own rule. A Fallback Sensor's Reading is shown raw, never judged:
+            # a Room's Target Range is about people, not this Enclosure's animals.
+            latest["status"] = target_range_status(latest["value"], metric["target_min"], metric["target_max"]).value
+        item = {"key": metric["key"], "label": metric["label"], "unit": metric["unit"], "latest": latest,
+                "days": days}
+        if fallback_for is None:
+            item["target_min"], item["target_max"] = metric["target_min"], metric["target_max"]
+        if days:
+            total = sum(d["count"] for d in days)
+            item["period"] = {"min": min(d["min"] for d in days), "max": max(d["max"] for d in days),
+                              "avg": round(sum(d["avg"] * d["count"] for d in days) / total, 2),
+                              "days_with_readings": len(days)}
+            if fallback_for is None:
+                low, high = metric["target_min"], metric["target_max"]
+                item["period"]["days_outside_target"] = sum(
+                    1 for d in days if (low is not None and d["min"] < low) or (high is not None and d["max"] > high))
+        metrics.append(item)
+    report = {"sensor_id": sensor["id"], "label": sensor["label"], "tracking_mode": sensor["tracking_mode"],
+              "metrics": metrics}
+    if fallback_for is not None:
+        report["fallback_for"] = fallback_for
+        report["note"] = ("This is the Room's Sensor, used because the Enclosure has none of its own. Like "
+                          "the Dashboard, don't judge it against a Target Range.")
+    return report
+
+
+def sensor_readings(enclosure_id: int | None = None, sensor_id: int | None = None, days: int = 7,
+                    now: datetime | None = None) -> dict:
+    """How a Sensor's Readings have been running: per day min/avg/max, the period's overall
+    min/max/avg, and the newest value with its Target Range status (green/red/unknown, the
+    Dashboard's rule). For an Enclosure, its own Sensors, or its Fallback Sensor if it has none.
+    With neither, every Sensor. days counts back from today, at most reading_days_covered."""
+    snap = load_snapshot()
+    now = now or datetime.now()
+    covered = snap.get("reading_days_covered", 0)
+    days = max(1, min(days, covered or days))
+    start_day = (now.date() - timedelta(days=days - 1)).isoformat()
+    sensors = snap.get("sensors", [])
+    if sensor_id is not None:
+        chosen = [(_by_id(sensors, sensor_id, "Sensor"), None)]
+    elif enclosure_id is not None:
+        enclosure = _enclosure(snap, enclosure_id)
+        chosen = [(s, None) for s in sensors if s["enclosure_id"] == enclosure_id]
+        if not chosen and enclosure.get("fallback_sensor_id") is not None:
+            chosen = [(s, enclosure["name"]) for s in sensors if s["id"] == enclosure["fallback_sensor_id"]]
+        if not chosen:
+            raise AssistantError(f"{enclosure['name']} has no Sensor, and no Room Sensor standing in for one.")
+    else:
+        chosen = [(s, None) for s in sensors]
+    return {"as_of": snap["generated_at"], "from_day": start_day, "days": days,
+            "sensors": [_sensor_report(s, snap, start_day, fallback) for s, fallback in chosen]}
 
 
 def kb_lookup(query: str) -> list[dict]:

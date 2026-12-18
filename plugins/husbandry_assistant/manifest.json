@@ -2,7 +2,7 @@
   "schema_version": 1,
   "name": "husbandry_assistant",
   "display_name": "Husbandry Assistant (bring your own AI)",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "kind": "skill",
   "description": "Lets your own AI Assistant (Claude first; others later) log care, catch up on missed logging, check what's due, and answer from your Knowledge Base.",
   "how_it_works": "This is a Skill, not a device integration: it has no hardware to find, and Husbandry Tracker never runs an AI of its own. Activating it makes a small local connection (an MCP server) available that your AI Assistant starts when you talk to it. That connection only reads a snapshot Husbandry Tracker exports and drops anything you confirm into its Inbox, so it works even while Husbandry Tracker is stopped, and Husbandry Tracker re-checks every entry when it arrives. Nothing is logged until you confirm it in the conversation.",

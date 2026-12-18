@@ -70,6 +70,15 @@ EVENT_KINDS = ["sensor_reading", "plug_state", "plug_telemetry", "log", *SKILL_E
 # Check-in's "lately" questions; the latest Care Event of each kind is always included regardless.
 ASSISTANT_HISTORY_DAYS = 120
 
+# Check-in's sensor questions ("what's the tub been running at this week?") read a per-day min/avg/
+# max of every Sensor's Readings rather than the raw rows: a Smart Sensor can write a row every few
+# seconds (see web/queries.py's _sparkline), so a month of raw would be tens of thousands of rows.
+# The daily summary scans that month, so it's refreshed at most this often, not on every 5-second
+# pass; each Sensor's latest Reading is cheap and stays fresh on every pass.
+ASSISTANT_READING_DAYS = 31
+ASSISTANT_READING_SUMMARY_REFRESH = timedelta(minutes=10)
+_reading_summary_cache: dict = {"at": None, "database": None, "days": [], "latest": {}}
+
 DEFAULT_SCAN_INTERVAL_SECONDS = 5
 
 # See CONTEXT.md: Backup; ADR 0019. BACKUP_REQUEST_PATH is a trigger file — tray/supervisor.py
@@ -189,9 +198,10 @@ def _export_husbandry_assistant_registry() -> None:
     Assistant's local MCP server needs to answer and to check before it writes, since it never
     opens the database: the collection (with each Enclosure's Owner, for Assistant Key scoping),
     Care Intervals with the Dashboard's own Care Interval status (computed here with web/status.py,
-    so Check-in and the app can't disagree), Manual Sensors with their Target Ranges, recent
-    history for the Duplicate Check and Day Spread, and the Knowledge Base. ADR 0046 kept history
-    out of log_husbandry's export; ADR 0068 reverses that for this Skill only.
+    so Check-in and the app can't disagree), Manual Sensors with their Target Ranges, every Sensor's
+    newest Reading and a per-day summary of its Readings for Check-in (see _assistant_sensors),
+    recent history for the Duplicate Check and Day Spread, and the Knowledge Base. ADR 0046 kept
+    history out of log_husbandry's export; ADR 0068 reverses that for this Skill only.
 
     Temperatures are given in °F alongside the stored °C, since °F is what the app shows and what
     a keeper says. Only exported while husbandry_assistant is an Active Plugin."""
@@ -227,7 +237,8 @@ def _export_husbandry_assistant_registry() -> None:
             enclosures.append({
                 "id": row["id"], "name": row["name"], "room_id": row["room_id"],
                 "owner_user_id": row["owner_user_id"], "enclosure_type": row["enclosure_type"],
-                "bioactive": bool(row["bioactive"]), "care": care,
+                "bioactive": bool(row["bioactive"]), "fallback_sensor_id": row["fallback_sensor_id"],
+                "care": care,
             })
 
         animals = [dict(row) for row in conn.execute(
@@ -289,6 +300,8 @@ def _export_husbandry_assistant_registry() -> None:
                                     "occurred_at": row["recorded_at"],
                                     "logged_by_user_id": row["logged_by_user_id"], "values": values})
 
+        sensors, reading_days = _assistant_sensors(conn)
+
         knowledge_base = {}
         for category in PROFILE_CATEGORIES:
             columns = ["profile_key", "common_name", "scientific_name", *(f.column for f in category.fields), "notes"]
@@ -312,8 +325,116 @@ def _export_husbandry_assistant_registry() -> None:
         "shed_logs": shed_logs,
         "enclosure_notes": enclosure_notes,
         "manual_readings": manual_readings,
+        "sensors": sensors,
+        "reading_days": reading_days,
+        "reading_days_covered": ASSISTANT_READING_DAYS,
         "knowledge_base": knowledge_base,
     })
+
+
+# A Smart Sensor's recorded_at is true UTC (it's the Plugin's observed_at); a Manual Sensor's is the
+# local wall-clock time it was logged for (web/queries.py's log_reading). Everything the Husbandry
+# Assistant sees is local time, so a Smart Sensor's is converted before it's grouped into days.
+def _local_recorded_at_sql(tracking_mode: str) -> str:
+    return "datetime(recorded_at, 'localtime')" if tracking_mode == "smart" else "recorded_at"
+
+
+def _shown_metrics(sensor) -> list:
+    """The metrics a Sensor's Reading shows on the Dashboard: temperature and humidity always, plus
+    any metric with a Target Range set (the same set web/queries.py's _latest_reading looks up)."""
+    return [m for m in TARGET_RANGE_METRICS
+            if m.key in ("temperature", "humidity")
+            or sensor[m.min_column] is not None or sensor[m.max_column] is not None]
+
+
+def _assistant_sensors(conn) -> tuple[list[dict], list[dict]]:
+    """Every Sensor, Smart and Manual alike, for Check-in, and the per-day summary of its Readings
+    (see _assistant_reading_summary). Each Sensor lists the metrics it shows, with its Target Range
+    and newest value, in °F for temperature.
+
+    The newest value comes from the Sensor's newest Reading row, read fresh on every pass. A metric
+    missing from that row (a Manual Sensor logged temperature only, say) falls back to the cached
+    per-metric lookup, which can be up to ASSISTANT_READING_SUMMARY_REFRESH old: looking each one
+    up on every 5-second pass could scan a Sensor's whole history for a metric it never reports."""
+    rows = [dict(row) for row in conn.execute("SELECT * FROM sensor ORDER BY label")]
+    summary = _assistant_reading_summary(conn, rows)
+    sensors = []
+    for row in rows:
+        local = _local_recorded_at_sql(row["tracking_mode"])
+        newest = conn.execute(
+            f"SELECT *, {local} AS local_at FROM sensor_reading WHERE sensor_id = ? "
+            f"ORDER BY recorded_at DESC LIMIT 1",
+            (row["id"],),
+        ).fetchone()
+        metrics = []
+        for metric in _shown_metrics(row):
+            low, high = row[metric.min_column], row[metric.max_column]
+            if newest is not None and newest[metric.reading_column] is not None:
+                latest = {"at": newest["local_at"], "value": newest[metric.reading_column]}
+            else:
+                latest = summary["latest"].get((row["id"], metric.reading_column))
+            if latest is None and low is None and high is None:
+                continue  # temperature/humidity it has never reported and isn't meant to
+            convert = _c_to_f if metric.converts_f_c else (lambda v: v)
+            metrics.append({
+                "key": metric.key, "label": metric.label or metric.key, "unit": metric.unit.strip(),
+                "target_min": convert(low), "target_max": convert(high),
+                "latest": None if latest is None else {"at": latest["at"][:16], "value": convert(latest["value"])},
+            })
+        sensors.append({"id": row["id"], "label": row["label"], "enclosure_id": row["enclosure_id"],
+                        "room_id": row["room_id"], "tracking_mode": row["tracking_mode"], "metrics": metrics})
+    return sensors, summary["days"]
+
+
+def _assistant_reading_summary(conn, sensor_rows: list[dict]) -> dict:
+    """{"days": per Sensor, per local day, per metric: min, avg, max and how many Readings over the
+    last ASSISTANT_READING_DAYS days; "latest": (sensor_id, column) -> each shown metric's newest
+    Reading however old}. Cached for ASSISTANT_READING_SUMMARY_REFRESH (see there)."""
+    import db.db as db_module  # the module, not DB_PATH itself: tests point it at their own file
+
+    now = datetime.now()
+    database = str(db_module.DB_PATH)
+    cached_at = _reading_summary_cache["at"]
+    if (cached_at is not None and _reading_summary_cache["database"] == database
+            and now - cached_at < ASSISTANT_READING_SUMMARY_REFRESH):
+        return _reading_summary_cache
+    start_day = (now - timedelta(days=ASSISTANT_READING_DAYS)).strftime("%Y-%m-%d")
+    # Filter on the raw column so the (sensor_id, recorded_at) index is used; a day's margin covers
+    # the UTC offset, and the exact local-day cut is made on the grouped rows below.
+    cutoff = (now - timedelta(days=ASSISTANT_READING_DAYS + 1)).strftime("%Y-%m-%d")
+    days, latest = [], {}
+    for sensor in sensor_rows:
+        local = _local_recorded_at_sql(sensor["tracking_mode"])
+        metrics = _shown_metrics(sensor)
+        for metric in metrics:
+            column = metric.reading_column
+            found = conn.execute(
+                f"SELECT {local} AS at, {column} AS value FROM sensor_reading "
+                f"WHERE sensor_id = ? AND {column} IS NOT NULL ORDER BY recorded_at DESC LIMIT 1",
+                (sensor["id"],),
+            ).fetchone()
+            if found is not None:
+                latest[(sensor["id"], column)] = {"at": found["at"], "value": found["value"]}
+        aggregates = ", ".join(
+            f"MIN({m.reading_column}) AS {m.key}_min, AVG({m.reading_column}) AS {m.key}_avg, "
+            f"MAX({m.reading_column}) AS {m.key}_max, COUNT({m.reading_column}) AS {m.key}_n"
+            for m in metrics)
+        for row in conn.execute(
+            f"SELECT date({local}) AS day, {aggregates} FROM sensor_reading "
+            f"WHERE sensor_id = ? AND recorded_at >= ? GROUP BY day ORDER BY day",
+            (sensor["id"], cutoff),
+        ):
+            if row["day"] < start_day:
+                continue
+            for m in metrics:
+                if not row[f"{m.key}_n"]:
+                    continue
+                convert = _c_to_f if m.converts_f_c else (lambda v: round(v, 2))
+                days.append({"sensor_id": sensor["id"], "day": row["day"], "metric": m.key,
+                             "min": convert(row[f"{m.key}_min"]), "avg": convert(row[f"{m.key}_avg"]),
+                             "max": convert(row[f"{m.key}_max"]), "count": row[f"{m.key}_n"]})
+    _reading_summary_cache.update(at=now, database=database, days=days, latest=latest)
+    return _reading_summary_cache
 
 
 def _quarantine(path: Path, reason: str) -> None:
