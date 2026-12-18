@@ -138,6 +138,84 @@
                 Schedule Drift Threshold is how far a Smart Plug's Target and Detected Schedule can disagree before a Timer Warning shows (see CONTEXT.md: Timer Warning).</p>
         </section>
 
+        <section class="admin-card" id="mail">
+            <h2>Email for Status Reports</h2>
+            {# See CONTEXT.md: Status Report; ADR 0066; RHA-135. #}
+            <p class="empty">Status Reports are emailed from one mail account you set up here for the whole install.
+                Each person then picks their own recipients and times on their Account page. Use an
+                <strong>app password</strong> from your mail provider, not your normal password.
+                {{ outlook_note }}</p>
+            {% if mail.last_error %}
+            <p class="error-banner">Last failed send ({{ mail.last_error_at }}): {{ mail.last_error }}</p>
+            {% endif %}
+            <form method="post" action="/admin/settings/mail" class="admin-form" id="mail-form">
+                <label>Provider
+                    <select id="mail-preset">
+                        <option value="">Other (enter the server yourself)</option>
+                        {% for key, preset in mail_presets.items() %}
+                        <option value="{{ key }}" data-host="{{ preset.host }}" data-port="{{ preset.port }}"
+                                data-security="{{ preset.security }}" data-hint="{{ preset.hint }}"
+                                {% if mail.host == preset.host %}selected{% endif %}>{{ preset.label }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+                <p class="help-text" id="mail-preset-hint"></p>
+                <label>Server
+                    <input type="text" name="smtp_host" value="{{ mail.host }}" placeholder="smtp.gmail.com">
+                </label>
+                <label>Port
+                    <input type="number" name="smtp_port" value="{{ mail.port }}" min="1" max="65535">
+                </label>
+                <label>Security
+                    <select name="smtp_security">
+                        <option value="starttls" {% if mail.security == 'starttls' %}selected{% endif %}>STARTTLS (usually port 587)</option>
+                        <option value="ssl" {% if mail.security == 'ssl' %}selected{% endif %}>SSL/TLS (usually port 465)</option>
+                        <option value="none" {% if mail.security == 'none' %}selected{% endif %}>None (not recommended)</option>
+                    </select>
+                </label>
+                <label>Username (usually the email address)
+                    <input type="text" name="smtp_username" value="{{ mail.username }}" autocomplete="off">
+                </label>
+                <label>App password
+                    <input type="password" name="smtp_password" value="" autocomplete="new-password"
+                           placeholder="{{ 'saved; leave blank to keep it' if mail.password_set else '' }}">
+                </label>
+                {% if mail.password_set %}
+                <label class="checkbox"><input type="checkbox" name="clear_password" value="1"> Remove the saved password</label>
+                {% endif %}
+                <label>From address (blank: the username)
+                    <input type="text" name="smtp_from" value="{{ mail.sender }}">
+                </label>
+                <button type="submit" name="action" value="save">Save</button>
+                <label>Send a test email to
+                    <input type="text" name="test_to" value="" placeholder="you@example.com">
+                </label>
+                <button type="submit" name="action" value="test">Save and send test email</button>
+            </form>
+            <p class="empty">The password is never shown again and is left out of backups: after restoring a backup, enter it again.</p>
+            <script>
+            (function () {
+                var preset = document.getElementById('mail-preset');
+                var form = document.getElementById('mail-form');
+                var hint = document.getElementById('mail-preset-hint');
+                function showHint() {
+                    var option = preset.options[preset.selectedIndex];
+                    hint.textContent = option.dataset.hint || '';
+                }
+                preset.addEventListener('change', function () {
+                    var option = preset.options[preset.selectedIndex];
+                    if (option.value) {
+                        form.elements.smtp_host.value = option.dataset.host;
+                        form.elements.smtp_port.value = option.dataset.port;
+                        form.elements.smtp_security.value = option.dataset.security;
+                    }
+                    showHint();
+                });
+                showHint();
+            })();
+            </script>
+        </section>
+
         {# Tuya Cloud Credentials moved to tuya_lan's own Settings page (/admin/plugins/tuya_lan) —
            see ADR 0061. #}
 

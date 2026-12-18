@@ -134,6 +134,12 @@ def _advance(conn, table: str, id_column: str, id_value: int, condition_kind: st
         state = row["state"]
 
     def notify(title: str, message: str, priority: str) -> None:
+        # Kept for a Full Status Report's "Alerts in the Report Window" (RHA-135).
+        conn.execute(
+            "INSERT INTO alert_history (entity_kind, entity_id, condition_kind, event, subject, message) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            ("sensor" if table == "sensor_alert_state" else "plug", id_value, condition_kind,
+             "resolved" if title.startswith("Husbandry Tracker Resolved") else "fired", subject, message))
         _send_ntfy(conn, alert_topics(conn, table, id_value), title, message, priority)
 
     def set_state(new_state: str) -> None:

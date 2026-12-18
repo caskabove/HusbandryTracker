@@ -734,6 +734,57 @@ wattage readings to compare against, and none of the currently-supported Gosund 
 that over the local connection this app uses — so that one check never fires yet. Out-of-range
 Sensor readings and unreachable-device notifications both work today regardless.
 
+### Status Reports by email
+
+Alerts tell you the moment something goes wrong. A **Status Report** is the other half: an email
+snapshot of your Enclosures at times you pick (up to three a day), whether or not anything is
+wrong, so you can see at a glance that everything's fine, or that something needs a look.
+
+**Setting it up** takes two steps:
+
+1. Once per install, the Admin opens **App Admin** and fills in **Email for Status Reports**: pick
+   your mail provider (Gmail, iCloud Mail, Yahoo Mail, Fastmail or Zoho Mail fill in the server for
+   you), then enter the account's address and an **app password**. That's a separate password your
+   mail provider makes for apps like this one; your normal password won't work. With Gmail, for
+   example, you first turn on 2-Step Verification, then make one under Security, App passwords.
+   Enter an address under **Send a test email to** and click **Save and send test email** to check
+   it works.
+   - **Outlook.com, Hotmail, MSN and Live addresses can't be used to send.** Microsoft no longer
+     lets apps sign in to them with a password. Use another account to send from (a free Gmail
+     account works); the reports can still be *sent to* your Outlook or Hotmail address.
+   - The app password is never shown again, and backups leave it out. After restoring a backup,
+     enter it again.
+2. Each person opens **Account**, and under **Status Reports** enters the addresses to send to (one
+   per line; add a pet-sitter's for the week they're looking after things), up to three **Report
+   Times** with a format for each, and clicks **Save Status Reports**.
+
+**Brief or Full:**
+
+- **Brief**: every Sensor (its reading now, its low and high since the last report, and how long it
+  spent outside its Target Range), plus one line on your Smart Plugs ("All 7 Smart Plugs OK", or
+  which ones need attention and why).
+- **Full**: everything in Brief, plus every Smart Plug's checks, the Alerts that went off or cleared,
+  everything logged since the last report (and who logged it), and care that's due or overdue.
+
+Each report covers the time since your last one (the last 24 hours for the first). The subject line
+says **All OK** or how many things **need attention** right now. Something that went wrong overnight
+but has recovered still shows in the report, but doesn't count. A Smart Plug check that doesn't
+apply to that plug (a power check on a plug that doesn't report watts, say) shows as "not checked",
+never as a pass.
+
+- **Send now** emails a report straight away, to see what it looks like. It doesn't count toward
+  your three or change what the next report covers.
+- **Pause** stops the reports without losing your setup.
+- **If Husbandry Tracker wasn't running** at a Report Time, that report is sent when it starts
+  again, marked delayed. If a later Report Time has also come round by then, you get just the one
+  report. A stretch with no readings at all is spelled out in the report, so a quiet night isn't
+  mistaken for a good one.
+- **If a report can't be sent**, Husbandry Tracker keeps trying for about half an hour. If it still
+  can't, your Account page says why, and if you have an ntfy topic you get a notification. The next
+  report then covers everything since the last one that got through.
+- Your report covers your own Enclosures and the Rooms they're in. The Admin can tick **Include every
+  keeper's Enclosures**. Guest Accounts don't get reports.
+
 ### Timer Warning
 
 Separately from Send Alert, a Smart Plug's own edit page shows its **Detected Schedule** — the

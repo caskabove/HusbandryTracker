@@ -19,7 +19,18 @@ CREATE TABLE IF NOT EXISTS app_setting (
     -- Kept only so older databases and this schema stay the same shape; unread.
     tuya_access_id                 TEXT,                         -- Tuya IoT Cloud project credentials — see ADR 0030
     tuya_access_secret             TEXT,                         -- never echoed back into any rendered page
-    tuya_api_region                TEXT NOT NULL DEFAULT 'us'    -- one of: us, eu, cn, in
+    tuya_api_region                TEXT NOT NULL DEFAULT 'us',   -- one of: us, eu, cn, in
+    -- The install's mail account for Status Reports (see CONTEXT.md: Status Report; ADR 0066;
+    -- RHA-135). smtp_password is never rendered back into a page and is blanked in every backup
+    -- (db/db.py's backup_database). smtp_security: 'starttls', 'ssl' or 'none'.
+    smtp_host                      TEXT,
+    smtp_port                      INTEGER NOT NULL DEFAULT 587,
+    smtp_security                  TEXT NOT NULL DEFAULT 'starttls',
+    smtp_username                  TEXT,
+    smtp_password                  TEXT,
+    smtp_from                      TEXT,                         -- sender address; blank = smtp_username
+    smtp_last_error                TEXT,                         -- the last Status Report send that failed for good
+    smtp_last_error_at             TEXT
 );
 INSERT OR IGNORE INTO app_setting (id) VALUES (1);
 
@@ -79,6 +90,21 @@ CREATE TABLE IF NOT EXISTS user (
     assistant_key_hash         TEXT UNIQUE,
     assistant_key_created_at   TEXT,
     assistant_key_last_used_at TEXT,
+    -- Status Reports (see CONTEXT.md: Status Report, Report Window; ADR 0066; RHA-135). Admin and
+    -- Keepers only. report_recipients: email addresses, one per line. report_window_start: where
+    -- the next report's Report Window starts (the end of the last delivered one); NULL = the last
+    -- 24 hours. report_retry_*: a scheduled report that failed and is being retried.
+    report_recipients          TEXT,
+    report_paused              INTEGER NOT NULL DEFAULT 0,
+    report_all_enclosures      INTEGER NOT NULL DEFAULT 0,  -- Admin only: every keeper's Enclosures
+    report_window_start        TEXT,
+    report_last_sent_at        TEXT,
+    report_last_error          TEXT,
+    report_last_error_at       TEXT,
+    report_retry_time_id       INTEGER,
+    report_retry_slot          TEXT,
+    report_retry_first_at      TEXT,
+    report_retry_next_at       TEXT,
     CHECK ((role = 'guest') = (guest_of_user_id IS NOT NULL))
 );
 
@@ -621,6 +647,33 @@ CREATE TABLE IF NOT EXISTS plug_alert_state (
     state            TEXT NOT NULL DEFAULT 'normal' CHECK (state IN ('normal', 'pending', 'alerting', 'resolved')),
     state_entered_at TEXT NOT NULL DEFAULT (datetime('now')),
     UNIQUE (plug_id, condition_kind)
+);
+
+-- When each Alert fired and resolved (see CONTEXT.md: Alert), for a Full Status Report's "Alerts in
+-- the Report Window" (RHA-135). sensor_alert_state/plug_alert_state hold only the current state.
+-- recorded_at is UTC, like those tables' state_entered_at.
+CREATE TABLE IF NOT EXISTS alert_history (
+    id             INTEGER PRIMARY KEY,
+    entity_kind    TEXT NOT NULL CHECK (entity_kind IN ('sensor', 'plug')),
+    entity_id      INTEGER NOT NULL,
+    condition_kind TEXT NOT NULL,
+    event          TEXT NOT NULL CHECK (event IN ('fired', 'resolved')),
+    subject        TEXT NOT NULL,
+    message        TEXT NOT NULL,
+    recorded_at    TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_alert_history_time ON alert_history (recorded_at);
+
+-- A keeper's Report Times (see CONTEXT.md: Status Report, Report Format; RHA-135): up to three per
+-- account (enforced in web/status_report.py), each a local "HH:MM" with its own format.
+-- last_slot_at: the scheduled local datetime this Report Time last handled (sent, merged into a
+-- later one, or set when the time was saved so a new time never fires for a moment already past).
+CREATE TABLE IF NOT EXISTS report_time (
+    id           INTEGER PRIMARY KEY,
+    user_id      INTEGER NOT NULL REFERENCES user(id) ON DELETE CASCADE,
+    time_of_day  TEXT NOT NULL,
+    format       TEXT NOT NULL DEFAULT 'brief' CHECK (format IN ('brief', 'full')),
+    last_slot_at TEXT
 );
 
 -- Manually-logged Care Events (see CONTEXT.md: Care Event, Feeding/Watering/Cleaning). Written by the web app (Phase 2).

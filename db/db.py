@@ -72,6 +72,10 @@ def backup_database(dest_path: Path) -> None:
     dest_path.parent.mkdir(parents=True, exist_ok=True)
     with get_connection() as source, sqlite3.connect(dest_path) as dest:
         source.backup(dest)
+        # The Status Report mail password stays out of backups (ADR 0066): after a Restore, the
+        # Admin enters it again.
+        if "smtp_password" in {row[1] for row in dest.execute("PRAGMA table_info(app_setting)")}:
+            dest.execute("UPDATE app_setting SET smtp_password = NULL")
 
 
 if __name__ == "__main__":

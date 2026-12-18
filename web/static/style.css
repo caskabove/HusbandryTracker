@@ -355,6 +355,8 @@ body {
 .admin-table .kb-source-at { display: block; color: var(--text-muted); }
 /* Connect Your AI Assistant (Account page; RHA-139): the ready-to-paste setup. */
 .assistant-vendor { margin: 0.75rem 0; }
+/* Status Reports (Account page; RHA-135): a Report Time and its format side by side. */
+.report-time-row { display: flex; gap: 1rem; flex-wrap: wrap; }
 .assistant-setup { white-space: pre-wrap; word-break: break-all; padding: 0.6rem; border: 1px solid var(--border); border-radius: 4px; user-select: all; }
 .kb-search-bar {
     margin-bottom: 1.25rem;

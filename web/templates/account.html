@@ -36,6 +36,61 @@
             </form>
         </section>
         {% endif %}
+        {% if reports %}
+        <section class="admin-card view-data-section" id="reports">
+            <h2>Status Reports</h2>
+            {# See CONTEXT.md: Status Report, Report Format; ADR 0066; RHA-135. #}
+            <p class="help-text">An email snapshot of {% if is_admin(request) %}your Enclosures{% else %}your own
+                Enclosures{% endif %} (with the Rooms they're in) at up to three times a day, whether or not anything is
+                wrong. <strong>Brief</strong>: Sensors and a Smart Plug check. <strong>Full</strong>: also every Smart Plug,
+                the Alerts, everything logged and the care that's due. Alerts still come through ntfy straight away; these
+                don't replace them.
+                {% if not reports.mail_ready %}<strong>The mail account isn't set up yet{% if is_admin(request) %}
+                (App Admin &rarr; Email for Status Reports){% else %}; ask the Admin{% endif %}, so nothing is sent.</strong>{% endif %}</p>
+            {% if reports.settings.last_error %}
+            <p class="error-banner">Your last Status Report ({{ reports.settings.last_error_at }}) couldn't be sent:
+                {{ reports.settings.last_error }}</p>
+            {% elif reports.settings.retrying %}
+            <p class="error-banner">Your last Status Report couldn't be sent yet; Husbandry Tracker is trying again.</p>
+            {% endif %}
+            {% if reports.settings.last_sent_at %}<p>Last sent: {{ reports.settings.last_sent_at }}.</p>{% endif %}
+            <form method="post" action="/account/reports" class="admin-form">
+                <label>Send to (one email address per line)
+                    <textarea name="recipients" rows="3" placeholder="you@example.com">{{ reports.settings.recipients }}</textarea>
+                </label>
+                {% for slot in reports.slots %}
+                <div class="report-time-row">
+                    <label>Report Time {{ loop.index }}
+                        <input type="time" name="time_{{ loop.index }}" value="{{ slot.time_of_day }}">
+                    </label>
+                    <label>Format
+                        <select name="format_{{ loop.index }}">
+                            <option value="brief" {% if slot.format != 'full' %}selected{% endif %}>Brief</option>
+                            <option value="full" {% if slot.format == 'full' %}selected{% endif %}>Full</option>
+                        </select>
+                    </label>
+                </div>
+                {% endfor %}
+                <p class="help-text">Leave a time blank to drop it. The same times every day.</p>
+                <label class="checkbox"><input type="checkbox" name="paused" value="true" {% if reports.settings.paused %}checked{% endif %}>
+                    Pause Status Reports (keeps this setup)</label>
+                {% if is_admin(request) %}
+                <label class="checkbox"><input type="checkbox" name="all_enclosures" value="true" {% if reports.settings.all_enclosures %}checked{% endif %}>
+                    Include every keeper's Enclosures</label>
+                {% endif %}
+                <div><button type="submit">Save Status Reports</button></div>
+            </form>
+            <form method="post" action="/account/reports/send-now" class="inline-form">
+                <select name="format">
+                    <option value="brief">Brief</option>
+                    <option value="full">Full</option>
+                </select>
+                <button type="submit">Send now</button>
+            </form>
+            <p class="help-text">Send now emails a report right away to see what it looks like. It doesn't count toward your
+                three or change what the next report covers.</p>
+        </section>
+        {% endif %}
         {% if assistant %}
         <section class="admin-card view-data-section" id="assistant">
             <h2>Connect Your AI Assistant</h2>

@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>{{ subject }}</title></head>
+<body style="font-family: Arial, Helvetica, sans-serif; color: #1f2a2e; max-width: 680px; margin: 0 auto; padding: 12px;">
+<h1 style="font-size: 20px; margin: 0 0 4px;">{{ subject }}</h1>
+<p style="margin: 0 0 12px; color: #55636a;">{{ "Full" if r.full else "Brief" }} report for {{ r.username }}{% if r.all_enclosures %} (every keeper's Enclosures){% endif %},
+    covering {{ r.start }} to {{ r.end }}{% if r.first %} (the last 24 hours: your first report){% endif %}{% if r.capped %} (the last 7 days at most){% endif %}.</p>
+{% if r.test %}<p style="background: #eef3f5; padding: 8px;">Sent with <strong>Send now</strong>: a preview. It doesn't count toward your Report Times or move the Report Window.</p>{% endif %}
+{% if r.delayed %}<p style="background: #fff4d6; padding: 8px;"><strong>Delayed:</strong> this report's time passed while Husbandry Tracker wasn't running, so it's being sent now.</p>{% endif %}
+
+{% if r.attention %}
+<h2 style="font-size: 16px; color: #a3261b;">Needs attention now</h2>
+<ul>{% for item in r.attention %}<li>{{ item }}</li>{% endfor %}</ul>
+{% else %}
+<p style="color: #1d6b3a;"><strong>All OK right now.</strong></p>
+{% endif %}
+
+{% if r.gaps %}
+<p style="background: #fff4d6; padding: 8px;"><strong>No readings were collected</strong> (was Husbandry Tracker running?):
+    {% for gap in r.gaps %}{{ gap }}{{ "; " if not loop.last }}{% endfor %}</p>
+{% endif %}
+
+<p><strong>Smart Plugs:</strong>
+{% if not r.plug_total %}none.{% elif not r.plugs_failing %}All {{ r.plug_total }} Smart Plug{{ "s" if r.plug_total != 1 }} OK.{% else %}{{ r.plugs_failing|length }} of {{ r.plug_total }} need attention:
+    {% for p in r.plugs_failing %}{{ p.label }} ({{ p.problems|join(", ") }}){{ "; " if not loop.last }}{% endfor %}{% endif %}</p>
+
+{% for section in r.sections %}
+<h2 style="font-size: 16px; border-bottom: 1px solid #ccd6da; margin-top: 18px;">{{ section.name }}</h2>
+{% if section.sensors %}
+<table style="border-collapse: collapse; width: 100%; font-size: 14px;">
+    <tr style="text-align: left; color: #55636a;"><th>Sensor</th><th>Now</th><th>Low–high</th><th>Target</th><th>Out of range</th></tr>
+    {% for s in section.sensors %}{% if not s.metrics %}
+    <tr style="border-top: 1px solid #e3e9eb;"><td>{{ s.label }}</td><td colspan="4" style="color: #55636a;">No readings yet.</td></tr>
+    {% endif %}{% for m in s.metrics %}
+    <tr style="border-top: 1px solid #e3e9eb;">
+        <td>{% if loop.first %}{{ s.label }}{% if s.alerts %} <strong style="color: #a3261b;">({{ s.alerts|join(", ") }})</strong>{% endif %}<br>{% endif %}<span style="color: #55636a;">{{ m.label }}</span></td>
+        <td{% if m.out_now %} style="color: #a3261b; font-weight: bold;"{% endif %}>{{ m.current }}{% if m.current_at %}<br><span style="color: #55636a; font-weight: normal;">{{ m.current_at }}</span>{% endif %}</td>
+        <td>{{ m.low or "–" }} – {{ m.high or "–" }}</td>
+        <td>{{ m.target or "not set" }}</td>
+        <td{% if m.was_out %} style="color: #a3261b;"{% endif %}>{{ m.out_text if m.target else "–" }}</td>
+    </tr>
+    {% endfor %}{% endfor %}
+</table>
+{% else %}
+<p style="color: #55636a;">No Sensors.</p>
+{% endif %}
+{% if r.full and section.plugs %}
+<table style="border-collapse: collapse; width: 100%; font-size: 14px; margin-top: 8px;">
+    <tr style="text-align: left; color: #55636a;"><th>Smart Plug</th>{% for c in section.plugs[0].checks %}<th>{{ c.name }}</th>{% endfor %}</tr>
+    {% for p in section.plugs %}
+    <tr style="border-top: 1px solid #e3e9eb;">
+        <td{% if not p.ok %} style="color: #a3261b; font-weight: bold;"{% endif %}>{{ p.label }}</td>
+        {% for c in p.checks %}<td style="color: {{ '#a3261b' if c.result == 'fail' else ('#1d6b3a' if c.result == 'pass' else '#55636a') }};">{{ c.result }}</td>{% endfor %}
+    </tr>
+    {% endfor %}
+</table>
+{% endif %}
+{% endfor %}
+
+{% if r.full %}
+<h2 style="font-size: 16px; margin-top: 18px;">Alerts in this window</h2>
+{% if r.alerts %}<ul>{% for a in r.alerts %}<li>{{ a.at }} {{ "Fired" if a.event == "fired" else "Resolved" }}: {{ a.subject }}: {{ a.message }}</li>{% endfor %}</ul>{% else %}<p style="color: #55636a;">None.</p>{% endif %}
+
+<h2 style="font-size: 16px;">Logged in this window</h2>
+{% if r.logged %}<ul>{% for e in r.logged %}<li>{{ e.at }} <strong>{{ e.where }}</strong>: {{ e.what }}{% if e.who %} <span style="color: #55636a;">(by {{ e.who }})</span>{% endif %}</li>{% endfor %}</ul>{% else %}<p style="color: #55636a;">Nothing.</p>{% endif %}
+
+<h2 style="font-size: 16px;">Care due or overdue</h2>
+{% if r.care_due %}<ul>{% for c in r.care_due %}<li{% if c.overdue %} style="color: #a3261b;"{% endif %}>{{ c.enclosure }}: {{ c.kind }} {{ "overdue" if c.overdue else "due soon" }} ({{ c.since }}, every {{ c.interval }} days)</li>{% endfor %}</ul>{% else %}<p style="color: #55636a;">Nothing due.</p>{% endif %}
+{% endif %}
+
+<p style="color: #55636a; font-size: 12px; margin-top: 24px;">Husbandry Tracker Status Report. Change the times, format or recipients, or pause these, on your Account page.</p>
+</body>
+</html>

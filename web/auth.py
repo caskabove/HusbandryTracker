@@ -61,6 +61,7 @@ ADMIN_ONLY_ROUTES = [
         ("POST", r"/rooms/reorder"),
         ("POST", r"/add-pet/rooms"),
         ("POST", r"/admin/settings"),  # App Settings (alert debounce, ntfy, drift threshold, ...)
+        ("POST", r"/admin/settings/mail"),  # Email for Status Reports (SMTP account, test email)
     )
 ]
 

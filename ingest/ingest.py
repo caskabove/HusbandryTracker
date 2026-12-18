@@ -54,6 +54,7 @@ from web.admin_queries import (
     log_enclosure_note,
     log_feeding,
 )
+from ingest import status_reports
 from web import ownership
 from web import species_kb_queries as skq
 from web.image_storage import IMAGES_DIR
@@ -877,6 +878,15 @@ def _run_backup_check() -> None:
         _prune_old_backups()
 
 
+def _run_status_reports() -> None:
+    """Status Reports due now (see ingest/status_reports.py; RHA-135). A failure here never stops
+    the scan loop."""
+    try:
+        status_reports.run_due_reports()
+    except Exception as exc:  # noqa: BLE001
+        print(f"[ingest] status reports failed: {exc!r}")
+
+
 def _scan_interval_seconds() -> int:
     with get_connection() as conn:
         row = conn.execute("SELECT ingest_scan_interval_seconds FROM app_setting WHERE id = 1").fetchone()
@@ -903,6 +913,7 @@ def main() -> None:
             _drain_inbox(validator)
             _run_periodic_unreachable_checks()
             _run_backup_check()
+            _run_status_reports()
             time.sleep(_scan_interval_seconds())
     except KeyboardInterrupt:
         print("\n[ingest] stopping...")

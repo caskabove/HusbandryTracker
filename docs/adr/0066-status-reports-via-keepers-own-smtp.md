@@ -24,3 +24,13 @@ with 2-Step Verification on, and Microsoft has been retiring password-based SMTP
 Outlook.com, Hotmail and MSN accounts in favour of OAuth. Check Microsoft's status at
 implementation time; Outlook-family users may need a different sending account until OAuth is
 supported.
+
+**Checked at implementation (RHA-135, December 2026)**: personal Outlook.com, Hotmail, MSN and Live
+accounts already accept only OAuth for SMTP (since September 2024); app passwords stopped working
+with it. Microsoft 365 work and school accounts lose password SMTP sign-in by default at the end of
+December 2026. So v1 supports password (app password) SMTP only: there is no Outlook preset, an
+Outlook-family server or username is refused when saved with the reason, and a refused sign-in
+says the same. Microsoft sign-in (OAuth) is left for later; it needs a Microsoft app registration
+the project would depend on, the same kind of outside developer account that was lost for Tuya
+(ADR 0064). The password is blanked in every backup copy rather than kept outside the database, so
+a Restore asks for it again.
