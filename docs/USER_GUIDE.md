@@ -514,6 +514,11 @@ Tracker never runs an AI of its own, and nothing is shared until you turn this o
 - **It never makes up numbers.** It may work out *when* something happened ("yesterday" lands at
   Afternoon; "fed the fish twice today" becomes Morning and Night), but every food, weight or
   reading comes from you.
+- **Ask it about your records, too.** "What's overdue?", "When did I last feed Sam?", "Has Sam
+  refused food lately?" or "How warm has the tub been this week?" Asking never logs anything.
+  Overdue and due-soon follow the same colors as your Dashboard, so the assistant and the app
+  always agree. A Room Sensor standing in for an Enclosure's own is reported as-is, never called
+  too hot or too cold, just as on the Dashboard.
 - **Connecting your assistant** from your Account page is coming in a later version. Until then,
   it's for people running from source: see [Connecting an AI Assistant](#connecting-an-ai-assistant)
   in Appendix A.

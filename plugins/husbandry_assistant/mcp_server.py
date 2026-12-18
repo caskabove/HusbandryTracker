@@ -42,12 +42,15 @@ queue new entries. Rules that always apply:
 - Several of one kind on one day with no times ("fed the fish 3 times today"): 1 -> afternoon,
   2 -> morning + night, 3 -> morning, afternoon + night. More than 3: ask for the times.
 - Care the user can't date at all: ask them for a day; don't invent one.
+- Questions about their records ("what's overdue?", "when did I last feed Sam?", "how warm has
+  the tub been?") are answered from care_status, history and sensor_readings, never from memory,
+  and never write anything. Overdue means the tool's status says red; don't work it out yourself.
 - Temperatures are °F.
 - Entries apply when Husbandry Tracker next runs its Ingest; say so instead of claiming they're
   already on the Dashboard.
 """
 
-server = MCPServer(name="Husbandry Tracker", instructions=INSTRUCTIONS, version="0.2.0")
+server = MCPServer(name="Husbandry Tracker", instructions=INSTRUCTIONS, version="0.3.0")
 
 _READ = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
 _WRITE = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False)
@@ -101,6 +104,15 @@ def history(record_type: RecordType = "care_event", enclosure_id: int | None = N
     ("YYYY-MM-DD"). Covers the recent past (see covers_days) plus the latest Care Event of each
     kind however old."""
     return core.history(record_type, enclosure_id, animal_id, care_kind, since, limit)
+
+
+@_tool(_READ)
+def sensor_readings(enclosure_id: int | None = None, sensor_id: int | None = None, days: int = 7) -> dict:
+    """How temperature, humidity and other Readings have been running: per day min/avg/max over the
+    last `days` days, the period's overall range, and the newest value with its Target Range status
+    (the Dashboard's rule). For an Enclosure, its own Sensors (or the Room Sensor standing in for
+    them); or one Sensor; or, with neither, every Sensor. Covers Smart and Manual Sensors."""
+    return core.sensor_readings(enclosure_id, sensor_id, days)
 
 
 @_tool(_READ)

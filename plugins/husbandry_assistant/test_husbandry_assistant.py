@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -110,6 +110,96 @@ def test_care_status_is_recomputed_against_now(world) -> None:
     care = core.care_status(world["enclosure_id"], now=later)[0]["care"]["watering"]
     assert care["days_since_last"] == 7
     assert care["status"] == "red"
+
+
+# --- Check-in: sensor readings (RHA-141) ---------------------------------------------------------
+
+def _reexport() -> None:
+    from ingest import ingest
+    ingest._reading_summary_cache["at"] = None  # force the 10-minute summary to recompute
+    _export_husbandry_assistant_registry()
+
+
+def _manual_reading(world, local_at: str, temp_c: float) -> None:
+    world["conn"].execute("INSERT INTO sensor_reading (sensor_id, recorded_at, temperature_c) VALUES (?, ?, ?)",
+                          (world["sensor_id"], local_at, temp_c))
+    world["conn"].commit()
+
+
+@pytest.fixture()
+def gecko_tank(world):
+    """A second Enclosure with no Sensor of its own, using the Room's Smart Sensor as its Fallback
+    Sensor. The Room Sensor's Readings are stored in UTC, the way a Smart Sensor's are."""
+    conn = world["conn"]
+    conn.execute("INSERT INTO sensor (room_id, label, tracking_mode, plugin, external_id, target_temp_min_c, "
+                 "target_temp_max_c) VALUES (?, 'Room Govee', 'smart', 'govee_ble', 'AA:BB', 18, 24)",
+                 (world["room_id"],))
+    room_sensor = conn.execute("SELECT id FROM sensor WHERE label = 'Room Govee'").fetchone()["id"]
+    conn.execute("INSERT INTO enclosure (name, room_id, fallback_sensor_id) VALUES ('Gecko Tank', ?, ?)",
+                 (world["room_id"], room_sensor))
+    enclosure_id = conn.execute("SELECT id FROM enclosure WHERE name = 'Gecko Tank'").fetchone()["id"]
+    yesterday_noon_local = (datetime.now() - timedelta(days=1)).replace(hour=12, minute=0, second=0, microsecond=0)
+    for minutes, temp_c in ((0, 20.0), (10, 22.0), (20, 30.0)):
+        utc = (yesterday_noon_local + timedelta(minutes=minutes)).astimezone(timezone.utc)
+        conn.execute("INSERT INTO sensor_reading (sensor_id, recorded_at, temperature_c, humidity_pct) "
+                     "VALUES (?, ?, ?, 50)", (room_sensor, utc.strftime("%Y-%m-%d %H:%M:%S"), temp_c))
+    conn.commit()
+    _reexport()
+    return {"enclosure_id": enclosure_id, "sensor_id": room_sensor,
+            "day": yesterday_noon_local.date().isoformat(),
+            "last_local": (yesterday_noon_local + timedelta(minutes=20)).strftime("%Y-%m-%d %H:%M")}
+
+
+def test_sensor_readings_summarise_days_and_judge_latest_with_dashboard_rule(world) -> None:
+    _manual_reading(world, _days_ago(2) + ":00", 26.0)  # 78.8 °F, inside 77-86
+    _manual_reading(world, _days_ago(1) + ":00", 31.0)  # 87.8 °F, above
+    _reexport()
+    report = core.sensor_readings(enclosure_id=world["enclosure_id"])["sensors"]
+    assert [s["label"] for s in report] == ["Probe"]
+    temp = next(m for m in report[0]["metrics"] if m["key"] == "temperature")
+    assert [d["max"] for d in temp["days"]] == [78.8, 87.8]
+    assert temp["latest"] == {"at": _days_ago(1), "value": 87.8, "status": "red"}
+    assert temp["period"]["days_outside_target"] == 1
+    assert (temp["target_min"], temp["target_max"]) == (77.0, 86.0)
+    assert core.sensor_readings(enclosure_id=world["enclosure_id"], days=1)["sensors"][0]["metrics"][0]["days"] == []
+
+
+def test_sensor_readings_smart_sensor_days_are_local_and_fallback_is_not_judged(world, gecko_tank) -> None:
+    report = core.sensor_readings(enclosure_id=gecko_tank["enclosure_id"])["sensors"]
+    assert len(report) == 1 and report[0]["fallback_for"] == "Gecko Tank"
+    temp = next(m for m in report[0]["metrics"] if m["key"] == "temperature")
+    assert [(d["day"], d["min"], d["max"], d["count"]) for d in temp["days"]] == [(gecko_tank["day"], 68.0, 86.0, 3)]
+    assert temp["latest"] == {"at": gecko_tank["last_local"], "value": 86.0}  # no status: a Room's range is for people
+    assert "target_min" not in temp and "days_outside_target" not in temp["period"]
+    # Asked about the Sensor itself, it's judged against its own Target Range like on the Dashboard.
+    own = core.sensor_readings(sensor_id=gecko_tank["sensor_id"])["sensors"][0]
+    assert next(m for m in own["metrics"] if m["key"] == "temperature")["latest"]["status"] == "red"
+
+
+def test_find_lists_smart_sensors_for_reading_questions(world, gecko_tank) -> None:
+    result = core.find("govee")
+    assert result["manual_sensors"] == []  # can't be logged to
+    assert [(s["label"], s["tracking_mode"], s["room"]) for s in result["sensors"]] == \
+        [("Room Govee", "smart", "Reptile Room")]
+
+
+def test_latest_reading_is_fresh_between_summary_refreshes(world) -> None:
+    _manual_reading(world, _days_ago(1) + ":00", 26.0)
+    _reexport()
+    _manual_reading(world, _days_ago(0, hour=datetime.now().hour) + ":00", 27.0)
+    _export_husbandry_assistant_registry()  # inside the 10-minute window: summary cached
+    temp = core.sensor_readings(enclosure_id=world["enclosure_id"])["sensors"][0]["metrics"][0]
+    assert temp["latest"]["value"] == 80.6  # newest row, read on every pass
+    assert len(temp["days"]) == 1  # today's day not summarised until the next refresh
+
+
+def test_sensor_readings_enclosure_without_any_sensor(world) -> None:
+    world["conn"].execute("INSERT INTO enclosure (name) VALUES ('Empty Tub')")
+    world["conn"].commit()
+    _reexport()
+    empty = core.find("Empty Tub")["enclosures"][0]["id"]
+    with pytest.raises(core.AssistantError, match="no Sensor"):
+        core.sensor_readings(enclosure_id=empty)
 
 
 def test_kb_lookup_finds_seeded_species(world) -> None:
@@ -270,7 +360,7 @@ def test_mcp_server_lists_tools_and_turns_assistant_errors_into_tool_errors(worl
     from plugins.husbandry_assistant import mcp_server
 
     names = {tool.name for tool in asyncio.run(mcp_server.server.list_tools())}
-    assert {"find", "overview", "care_status", "history", "find_duplicates", "knowledge_base_lookup",
-            "log_care_event", "log_animal_entry", "log_shed", "log_enclosure_note", "log_reading"} <= names
+    assert {"find", "overview", "care_status", "history", "sensor_readings", "find_duplicates",
+            "knowledge_base_lookup", "log_care_event", "log_animal_entry", "log_shed", "log_enclosure_note", "log_reading"} <= names
     with pytest.raises(ToolError, match="confirmed=true"):
         mcp_server.log_enclosure_note(world["enclosure_id"], "x", confirmed=False)
