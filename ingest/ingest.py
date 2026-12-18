@@ -2,8 +2,8 @@
 
 1. Exports each Plugin's Registry (data/registry/<plugin>.json) from the sensor/plug tables, so a
    Plugin never queries the database directly to learn what to watch — plus one Skill-specific
-   export, log_husbandry's own Rooms/Enclosures/Animals snapshot (see CONTEXT.md: Skill; ADR 0046),
-   and the Husbandry Assistant's larger one with history and the Knowledge Base (ADR 0068).
+   export, the Husbandry Assistant's snapshot of the collection, recent history and the Knowledge
+   Base (see CONTEXT.md: Skill, Husbandry Assistant; ADR 0068).
    Every Registry export, device Plugin or Skill alike, is gated on being an Active Plugin (see
    CONTEXT.md: Active Plugin; ADR 0045/0047) — deactivating one removes its file the same way
    deregistering its last device already did.
@@ -23,7 +23,7 @@
 Device-observation kinds (sensor_reading/plug_state/plug_telemetry) deliberately contain no
 vendor-specific code — resolving one only ever keys off its generic (plugin, external_id) pair,
 never a vendor's own field names, and adding a new device Plugin never requires a change here.
-log_husbandry's own Registry export and its care_event handling are the one deliberate exception
+The Husbandry Assistant's Registry export and its care_event handling are the one deliberate exception
 — see each one's own docstring/comment for why a Skill doesn't fit that same generic shape yet.
 """
 from __future__ import annotations
@@ -41,6 +41,7 @@ import jsonschema
 
 from active_plugins import read_active_plugins
 from app_paths import APP_ROOT
+from retired_plugins import migrate_retired_plugins, successor
 from db.db import backup_database, get_connection, init_db
 from ingest import alerts
 from schemas.enclosure_types import TARGET_RANGE_METRICS
@@ -96,11 +97,12 @@ def _atomic_write_json(path: Path, data) -> None:
     os.replace(tmp_path, path)
 
 
-# log_husbandry's own Registry export (_export_log_husbandry_registry) is a Skill, not a device
-# Plugin — it's never a key in _export_registry()'s entries_by_plugin (no sensor/plug row ever
-# references it), so _export_registry()'s own stale-file cleanup below must not treat its file as
-# an orphan and delete it out from under that other function. See CONTEXT.md: Plugin Contract.
-_SKILL_REGISTRY_NAMES = {"log_husbandry", "husbandry_assistant"}
+# The Husbandry Assistant's Registry export (_export_husbandry_assistant_registry) is a Skill's, not
+# a device Plugin's — it's never a key in _export_registry()'s entries_by_plugin (no sensor/plug row
+# ever references it), so _export_registry()'s own stale-file cleanup below must not treat its file
+# as an orphan and delete it out from under that other function. See CONTEXT.md: Plugin Contract.
+# (A retired Skill's file, e.g. log_husbandry.json, is not listed, so that cleanup removes it.)
+_SKILL_REGISTRY_NAMES = {"husbandry_assistant"}
 
 
 def _export_registry() -> None:
@@ -172,25 +174,6 @@ def _export_runtime_settings() -> None:
     for path in settings_dir.glob("*.json"):
         if path.stem not in wanted:
             path.unlink(missing_ok=True)
-
-
-def _export_log_husbandry_registry() -> None:
-    """See CONTEXT.md: Skill, Registry; ADR 0046. Unlike _export_registry() above — fully generic,
-    one device list per device Plugin — log_husbandry's Registry export is specific to what this
-    one Skill actually needs (Rooms/Enclosures/Animals, not devices), since there's currently no
-    generic way for a Skill to declare what domain data it wants (manifest.json's scope is
-    narrower than that for now — see CONTEXT.md: Plugin Contract). Only exported while
-    log_husbandry is itself an Active Plugin — removed the moment it's deactivated, same
-    stale-file cleanup _export_registry() already does for a deregistered device Plugin."""
-    path = REGISTRY_DIR / "log_husbandry.json"
-    if "log_husbandry" not in read_active_plugins():
-        path.unlink(missing_ok=True)
-        return
-    with get_connection() as conn:
-        rooms = [dict(row) for row in conn.execute("SELECT id, name FROM room")]
-        enclosures = [dict(row) for row in conn.execute("SELECT id, name, room_id FROM enclosure")]
-        animals = [dict(row) for row in conn.execute("SELECT id, name, enclosure_id FROM animal")]
-    _atomic_write_json(path, {"rooms": rooms, "enclosures": enclosures, "animals": animals})
 
 
 _CARE_KINDS = ("feeding", "watering", "spot_clean", "deep_clean")
@@ -440,7 +423,7 @@ def _apply_event(event: dict) -> None:
 
     elif kind == "care_event":
         # See CONTEXT.md: Care Event Plugin Event; ADR 0046. enclosure_id/animal_id are already
-        # resolved ids from the Skill's own Registry snapshot (_export_log_husbandry_registry) —
+        # resolved ids from the Skill's own Registry snapshot (_export_husbandry_assistant_registry) —
         # re-validated here since that snapshot can be stale by the time this file is actually
         # drained (the Skill may have written it while nothing was even running). A mismatch
         # raises ValueError, which _drain_inbox's own try/except already quarantines rather than
@@ -536,7 +519,10 @@ _FUTURE_SLACK = timedelta(minutes=5)
 
 
 def _require_active(plugin: str) -> None:
-    if plugin not in read_active_plugins():
+    # An event a retired Plugin queued before the upgrade (e.g. a log_husbandry care_event still
+    # in the Inbox) counts as its successor's, so a confirmed entry isn't quarantined just because
+    # the Plugin that wrote it was replaced in the meantime (retired_plugins.py; RHA-140).
+    if successor(plugin) not in read_active_plugins():
         raise ValueError(f"{plugin!r} is not an Active Plugin")
 
 
@@ -686,6 +672,10 @@ def _scan_interval_seconds() -> int:
 
 def main() -> None:
     init_db()
+    # Already done by the Supervisor when it started this; matters when Ingest runs on its own
+    # (docker, a dev session). Idempotent either way.
+    for notice in migrate_retired_plugins():
+        print(f"[ingest] {notice}")
     for kind in EVENT_KINDS:
         (INBOX_DIR / kind).mkdir(parents=True, exist_ok=True)
     REGISTRY_DIR.mkdir(parents=True, exist_ok=True)
@@ -695,7 +685,6 @@ def main() -> None:
     try:
         while True:
             _export_registry()
-            _export_log_husbandry_registry()
             _export_husbandry_assistant_registry()
             _export_runtime_settings()
             _drain_inbox(validator)

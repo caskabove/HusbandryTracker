@@ -39,12 +39,15 @@ queue new entries. Rules that always apply:
 - Watering and cleaning are for the whole Enclosure, even when the user names an Animal.
 - Times: "now", "YYYY-MM-DD HH:MM", "YYYY-MM-DD morning|afternoon|night", or "YYYY-MM-DD"
   (= afternoon). Local time. Never the future.
+- Several of one kind on one day with no times ("fed the fish 3 times today"): 1 -> afternoon,
+  2 -> morning + night, 3 -> morning, afternoon + night. More than 3: ask for the times.
+- Care the user can't date at all: ask them for a day; don't invent one.
 - Temperatures are °F.
 - Entries apply when Husbandry Tracker next runs its Ingest; say so instead of claiming they're
   already on the Dashboard.
 """
 
-server = MCPServer(name="Husbandry Tracker", instructions=INSTRUCTIONS, version="0.1.0")
+server = MCPServer(name="Husbandry Tracker", instructions=INSTRUCTIONS, version="0.2.0")
 
 _READ = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
 _WRITE = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False)

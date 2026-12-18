@@ -12,59 +12,51 @@ import pytest
 from web import plugin_catalog
 
 
-@pytest.fixture()
-def installed_skill_dir(tmp_path, monkeypatch):
-    """Redirects log_husbandry's own init.py's install target so activating/deactivating it in a
-    test never touches this repo's real .claude/skills/ — see plugins/log_husbandry/init.py."""
-    import plugins.log_husbandry.init as log_husbandry_init
-    target = tmp_path / "installed-skill"
-    monkeypatch.setattr(log_husbandry_init, "_INSTALLED_SKILL_DIR", target)
-    return target
-
-
 # --- list_plugins (against the real plugins/ dir — proves the shipped manifest.json is found) --
 
-def test_list_plugins_finds_log_husbandry(active_plugins_path) -> None:
+def test_list_plugins_finds_husbandry_assistant(active_plugins_path) -> None:
     found = {p.name: p for p in plugin_catalog.list_plugins()}
 
-    assert "log_husbandry" in found
-    assert found["log_husbandry"].kind == "skill"
-    assert found["log_husbandry"].active is False
+    assert "husbandry_assistant" in found
+    assert found["husbandry_assistant"].kind == "skill"
+    assert found["husbandry_assistant"].active is False
+
+
+def test_list_plugins_no_longer_lists_retired_log_husbandry(active_plugins_path) -> None:
+    assert "log_husbandry" not in {p.name for p in plugin_catalog.list_plugins()}
 
 
 def test_list_plugins_reflects_active_status(active_plugins_path) -> None:
     from active_plugins import write_active_plugins
-    write_active_plugins(["log_husbandry"])
+    write_active_plugins(["husbandry_assistant"])
 
     found = {p.name: p for p in plugin_catalog.list_plugins()}
-    assert found["log_husbandry"].active is True
+    assert found["husbandry_assistant"].active is True
 
 
-# --- activate_plugin / deactivate_plugin (real log_husbandry, redirected install target) --------
+# --- activate_plugin / deactivate_plugin (real husbandry_assistant, whose hooks write nothing) ---
 
-def test_activate_plugin_installs_skill_and_marks_active(active_plugins_path, installed_skill_dir) -> None:
-    plugin_catalog.activate_plugin("log_husbandry")
-
-    assert (installed_skill_dir / "SKILL.md").exists()
-    from active_plugins import read_active_plugins
-    assert "log_husbandry" in read_active_plugins()
-
-
-def test_deactivate_plugin_removes_skill_and_unmarks_active(active_plugins_path, installed_skill_dir) -> None:
-    plugin_catalog.activate_plugin("log_husbandry")
-    plugin_catalog.deactivate_plugin("log_husbandry")
-
-    assert not installed_skill_dir.exists()
-    from active_plugins import read_active_plugins
-    assert "log_husbandry" not in read_active_plugins()
-
-
-def test_activating_twice_does_not_duplicate_active_list_entry(active_plugins_path, installed_skill_dir) -> None:
-    plugin_catalog.activate_plugin("log_husbandry")
-    plugin_catalog.activate_plugin("log_husbandry")
+def test_activate_plugin_marks_active(active_plugins_path) -> None:
+    plugin_catalog.activate_plugin("husbandry_assistant")
 
     from active_plugins import read_active_plugins
-    assert read_active_plugins() == ["log_husbandry"]
+    assert "husbandry_assistant" in read_active_plugins()
+
+
+def test_deactivate_plugin_unmarks_active(active_plugins_path) -> None:
+    plugin_catalog.activate_plugin("husbandry_assistant")
+    plugin_catalog.deactivate_plugin("husbandry_assistant")
+
+    from active_plugins import read_active_plugins
+    assert "husbandry_assistant" not in read_active_plugins()
+
+
+def test_activating_twice_does_not_duplicate_active_list_entry(active_plugins_path) -> None:
+    plugin_catalog.activate_plugin("husbandry_assistant")
+    plugin_catalog.activate_plugin("husbandry_assistant")
+
+    from active_plugins import read_active_plugins
+    assert read_active_plugins() == ["husbandry_assistant"]
 
 
 # --- error paths, against a synthetic plugin folder ----------------------------------------------

@@ -671,6 +671,24 @@ def _apply_pending_migrations() -> bool:
         return False
 
 
+def _migrate_retired_plugins() -> None:
+    """Swaps any retired Plugin left Active by an older build for its successor (retired_plugins.py;
+    RHA-140), before Ingest or the web app read the Active Plugin list, and tells the user once.
+    A failure here never blocks startup: the worst case is a retired Plugin still listed, which
+    nothing can load anyway."""
+    try:
+        from retired_plugins import migrate_retired_plugins
+
+        notices = migrate_retired_plugins()
+    except Exception as exc:
+        print(f"[supervisor] couldn't migrate retired Plugins: {exc}")
+        return
+    if notices:
+        # On its own thread: the dialog waits for OK, and startup shouldn't wait with it.
+        threading.Thread(target=_show_message, args=("\n\n".join(notices), "Husbandry Tracker", "Information"),
+                         daemon=True).start()
+
+
 def main() -> None:
     if not IS_FROZEN and not VENV_PYTHON.exists():
         raise SystemExit(
@@ -680,6 +698,7 @@ def main() -> None:
 
     if not _apply_pending_migrations():
         raise SystemExit(1)
+    _migrate_retired_plugins()
 
     start_all()
     threading.Thread(target=_delayed_open_dashboard, daemon=True).start()

@@ -45,6 +45,8 @@ SHED_STUCK_LOCATION_CODES = ("eye_caps", "tail_tip", "toes")
 DUPLICATE_WINDOW_FRACTION = 0.25
 DUPLICATE_WINDOW_MIN = timedelta(hours=12)
 
+# log_husbandry is retired (RHA-140), but a Care Event it queued before the upgrade can still be
+# waiting in the Inbox, and Ingest still applies it (retired_plugins.successor), so it counts.
 _PENDING_SKILLS = ("husbandry_assistant", "log_husbandry")
 
 
