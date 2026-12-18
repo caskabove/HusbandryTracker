@@ -406,7 +406,7 @@ An Alert serious enough to wake someone: Out of Target Range on a temperature Re
 _Avoid_: Critical alert, alarm
 
 **Alert Topic**:
-The ntfy topic a keeper's Alerts are sent to, set on their Account page. On a public ntfy server anyone who knows a topic can read it, so the app generates a long random one and shows it as a QR code to scan into the ntfy phone app, with a test Urgent Alert to confirm it works. The same code can be scanned on more than one phone. A topic a keeper typed themselves still works, with a warning if it looks guessable.
+The ntfy topic a keeper's Alerts are sent to, set on their Account page. On a public ntfy server anyone who knows a topic can read it, so the app generates a long random one and shows it as a QR code to scan into the ntfy phone app, with a test Urgent Alert to confirm it works. The same code can be scanned on more than one phone. The code is an `ntfy://` link, which the Android ntfy app subscribes from; on iPhone the keeper copies the topic into the app instead. A topic a keeper typed themselves still works, with a warning if it looks guessable.
 _Avoid_: Channel, phone number
 
 **Heat Source**:

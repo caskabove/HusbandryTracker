@@ -16,3 +16,13 @@ through "every Alert").
 the keeper turning urgent Alerts off altogether). A real acknowledgement ("I'm on it" stops the
 repeats) would need the phone to reach the app, which is out of reach until the remote-access
 relay (RHA-6) exists. The relay would be a natural place to add it later.
+
+**Implementation notes (RHA-136)**: repeats run from Ingest's loop (`alerts.repeat_urgent_alerts`),
+timed from each Alert's `last_sent_at`; escalation goes out one interval after the third repeat.
+An ordinary Alert that becomes urgent while open (humidity first, then temperature too) is sent
+again as urgent and starts the repeats. Checked against ntfy's docs at the time: the Android app
+subscribes from an `ntfy://host/topic` link (so the Account page's QR code holds one), and breaking
+through Do Not Disturb is a per-priority notification setting the user turns on in the ntfy app,
+not a permission it requests; the docs don't cover iPhone deep links or how iOS treats priority 5,
+so the page offers one-tap copy of the topic for iPhone and its wording stays general. Existing
+Plugs got Heat Source from the same guess new ones get; the release notes ask keepers to check.

@@ -20,6 +20,7 @@ from web import genetics_queries as genq
 from web import lineage_queries as linq
 from web import image_storage as img
 from web.outbox import write_command
+from web.heat_source import guess_heat_source
 from web.ownership import (current_logged_via, current_user_id, default_owner_id, logged_by_sql, scope_sql,
                            visible_scope)
 from web.status import nearest_target_time
@@ -1226,8 +1227,13 @@ def create_plug(label: str, purpose: str, tracking_mode: str, tuya_device_id: st
                  target_on_time_2: str | None = None, target_off_time_2: str | None = None,
                  target_on_time_3: str | None = None, target_off_time_3: str | None = None,
                  plugin: str = tuya_identity.PLUGIN_NAME, kasa_mac: str | None = None,
-                 kasa_outlet: str | None = None, kasa_host: str | None = None) -> int:
+                 kasa_outlet: str | None = None, kasa_host: str | None = None,
+                 heat_source: bool | None = None) -> int:
+    """heat_source: see CONTEXT.md: Heat Source. None (a form that doesn't show the box, like the
+    Setup Wizard's) takes web/heat_source.py's guess."""
     enclosure_ids = enclosure_ids or []
+    if heat_source is None:
+        heat_source = guess_heat_source(purpose, controller_kind)
     # Always On only means anything alongside controller_kind = 'none' — see CONTEXT.md: Always On.
     # Normalized (not an error) the same way a stray Target Schedule alongside a Controller Kind is
     # silently cleared below, rather than rejecting the request over a field the UI already hides.
@@ -1259,12 +1265,14 @@ def create_plug(label: str, purpose: str, tracking_mode: str, tuya_device_id: st
             """INSERT INTO plug (room_id, plug_group_id, label, purpose, tracking_mode, plugin, external_id,
                                   plugin_config, show_on_dashboard, target_on_time, target_off_time, always_on,
                                   controller_kind, target_temp_c, target_humidity_pct,
-                                  target_on_time_2, target_off_time_2, target_on_time_3, target_off_time_3)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                                  target_on_time_2, target_off_time_2, target_on_time_3, target_off_time_3,
+                                  heat_source)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (room_id, plug_group_id, label, purpose, tracking_mode, plugin, external_id, plugin_config,
              show_on_dashboard, target_on_time or None, target_off_time or None, int(always_on),
              controller_kind, target_temp_c, target_humidity_pct,
-             target_on_time_2 or None, target_off_time_2 or None, target_on_time_3 or None, target_off_time_3 or None),
+             target_on_time_2 or None, target_off_time_2 or None, target_on_time_3 or None, target_off_time_3 or None,
+             int(heat_source)),
         )
         plug_id = cur.lastrowid
         for eid in enclosure_ids:
@@ -1541,9 +1549,11 @@ def update_plug(plug_id: int, label: str, purpose: str, tracking_mode: str, swit
                  target_on_time_2: str | None = None, target_off_time_2: str | None = None,
                  target_on_time_3: str | None = None, target_off_time_3: str | None = None,
                  plugin: str = tuya_identity.PLUGIN_NAME, kasa_mac: str | None = None,
-                 kasa_outlet: str | None = None, kasa_host: str | None = None) -> None:
+                 kasa_outlet: str | None = None, kasa_host: str | None = None,
+                 heat_source: bool | None = None) -> None:
     """auto_update_enabled: see CONTEXT.md: Auto-Update. Pausing has no effect on a Manual Plug
-    (there's no background collection to pause), but the column and toggle stay uniform regardless."""
+    (there's no background collection to pause), but the column and toggle stay uniform regardless.
+    heat_source: see CONTEXT.md: Heat Source; None keeps what's saved."""
     enclosure_ids = enclosure_ids or []
     if controller_kind != "none":
         always_on = False  # see create_plug's identical normalization, and CONTEXT.md: Always On
@@ -1602,6 +1612,8 @@ def update_plug(plug_id: int, label: str, purpose: str, tracking_mode: str, swit
              int(auto_update_enabled), controller_kind, target_temp_c, target_humidity_pct,
              ack_on, ack_off, plug_id),
         )
+        if heat_source is not None:
+            conn.execute("UPDATE plug SET heat_source = ? WHERE id = ?", (int(heat_source), plug_id))
         conn.execute("DELETE FROM plug_enclosure WHERE plug_id = ?", (plug_id,))
         for eid in enclosure_ids:
             conn.execute("INSERT INTO plug_enclosure (plug_id, enclosure_id) VALUES (?, ?)", (plug_id, eid))

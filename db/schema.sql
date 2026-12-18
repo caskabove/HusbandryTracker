@@ -85,6 +85,9 @@ CREATE TABLE IF NOT EXISTS user (
     -- "receive every Alert" switch. Guests get no Alerts of their own.
     ntfy_topic      TEXT,
     receive_all_alerts INTEGER NOT NULL DEFAULT 0,
+    -- "Let urgent Alerts break through Do Not Disturb" (RHA-136): off sends Urgent Alerts at ntfy's
+    -- high priority instead of urgent.
+    urgent_breaks_dnd  INTEGER NOT NULL DEFAULT 1,
     -- Assistant Key (see CONTEXT.md: Assistant Key; ADR 0069; RHA-139): only its SHA-256 hash, never
     -- the key. Admin and Keepers only; a guest row never has one.
     assistant_key_hash         TEXT UNIQUE,
@@ -409,6 +412,12 @@ CREATE TABLE IF NOT EXISTS sensor_alert_state (
     condition_kind   TEXT NOT NULL CHECK (condition_kind IN ('out_of_range', 'unreachable')),
     state            TEXT NOT NULL DEFAULT 'normal' CHECK (state IN ('normal', 'pending', 'alerting', 'resolved')),
     state_entered_at TEXT NOT NULL DEFAULT (datetime('now')),
+    -- Urgent Alerts (see CONTEXT.md: Urgent Alert; ADR 0067; RHA-136): whether this one is urgent,
+    -- how many repeats have gone out, when it was last sent, and whether it went to the Admin.
+    urgent           INTEGER NOT NULL DEFAULT 0,
+    repeats_sent     INTEGER NOT NULL DEFAULT 0,
+    last_sent_at     TEXT,
+    escalated        INTEGER NOT NULL DEFAULT 0,
     UNIQUE (sensor_id, condition_kind)
 );
 
@@ -504,6 +513,9 @@ CREATE TABLE IF NOT EXISTS plug (
     -- when controller_kind = 'none'; enforced in web/admin_queries.py, not a CHECK here, same as
     -- this table's other cross-column Plug rules.
     always_on           INTEGER NOT NULL DEFAULT 0,
+    -- Heat Source (see CONTEXT.md: Heat Source; ADR 0067; RHA-136): its Unreachable and Zero Power
+    -- While On Alerts are Urgent. Pre-ticked from web/heat_source.py's guess; the box decides.
+    heat_source         INTEGER NOT NULL DEFAULT 0,
     -- Timer Warning acknowledgement (see CONTEXT.md: Timer Warning) — the Detected Schedule time the
     -- user cleared the warning against, per on/off time. NULL = never cleared. update_plug() resets
     -- both to NULL whenever the Target Schedule changes, since a cleared warning only means
@@ -646,6 +658,12 @@ CREATE TABLE IF NOT EXISTS plug_alert_state (
     condition_kind   TEXT NOT NULL CHECK (condition_kind IN ('zero_power_while_on', 'unreachable')),
     state            TEXT NOT NULL DEFAULT 'normal' CHECK (state IN ('normal', 'pending', 'alerting', 'resolved')),
     state_entered_at TEXT NOT NULL DEFAULT (datetime('now')),
+    -- Urgent Alerts (see CONTEXT.md: Urgent Alert; ADR 0067; RHA-136): whether this one is urgent,
+    -- how many repeats have gone out, when it was last sent, and whether it went to the Admin.
+    urgent           INTEGER NOT NULL DEFAULT 0,
+    repeats_sent     INTEGER NOT NULL DEFAULT 0,
+    last_sent_at     TEXT,
+    escalated        INTEGER NOT NULL DEFAULT 0,
     UNIQUE (plug_id, condition_kind)
 );
 
