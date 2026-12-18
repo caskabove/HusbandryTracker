@@ -20,7 +20,7 @@ from web import admin_queries as q
 from web import plugin_catalog
 from web import plugin_queries as pq
 
-SHIPPED = ["govee_ble", "kasa_lan", "log_husbandry", "tuya_lan"]
+SHIPPED = ["govee_ble", "husbandry_assistant", "kasa_lan", "tuya_lan"]
 
 
 def _request(path: str) -> Request:
@@ -321,7 +321,7 @@ def test_scan_without_required_settings_explains_what_to_fill_in(fake_plugins_di
 
 
 def test_skill_has_no_scan(temp_db, active_plugins_path):
-    response = asyncio.run(admin_routes.admin_plugin_discover("log_husbandry"))
+    response = asyncio.run(admin_routes.admin_plugin_discover("husbandry_assistant"))
     assert response.status_code == 400
 
 

@@ -45,14 +45,12 @@ DATAS = [
     (str(REPO_ROOT / "schemas" / "plugin_manifest.schema.json"), "schemas"),
     # web/plugin_catalog.py's list_plugins() scans plugins/<name>/manifest.json straight off disk
     # (Path.iterdir() + .exists()), not via Python import — PyInstaller's Analysis never collects
-    # non-code files like these, or log_husbandry's bundled skill/, just because something imports
+    # non-code files like these, or a Skill's bundled skill/ just because something imports
     # a sibling .py in that same folder, so they need to be listed here explicitly or the installed
     # build's Admin "Plugins" card finds nothing.
     (str(REPO_ROOT / "plugins" / "govee_ble" / "manifest.json"), "plugins/govee_ble"),
     (str(REPO_ROOT / "plugins" / "tuya_lan" / "manifest.json"), "plugins/tuya_lan"),
     (str(REPO_ROOT / "plugins" / "kasa_lan" / "manifest.json"), "plugins/kasa_lan"),
-    (str(REPO_ROOT / "plugins" / "log_husbandry" / "manifest.json"), "plugins/log_husbandry"),
-    (str(REPO_ROOT / "plugins" / "log_husbandry" / "skill"), "plugins/log_husbandry/skill"),
     (str(REPO_ROOT / "plugins" / "husbandry_assistant" / "manifest.json"), "plugins/husbandry_assistant"),
     (str(REPO_ROOT / "plugins" / "husbandry_assistant" / "skill"), "plugins/husbandry_assistant/skill"),
 ]
@@ -77,21 +75,20 @@ HIDDEN_IMPORTS = (
     # importlib.import_module(f"plugins.{name}.init") — a name built from a runtime string, which
     # PyInstaller's static import analysis can't follow. govee_ble/tuya_lan's init.py would at
     # least get swept in as a sibling of plugin.py (their actual Analysis entry point) by the
-    # collect_submodules call below, but log_husbandry has no plugin.py/entry point at all, so it
-    # needs to be named explicitly or it's missing from the frozen build entirely.
+    # collect_submodules call below, but a Skill (husbandry_assistant) has no plugin.py/entry point at
+    # all, so its init needs to be named explicitly or it's missing from the frozen build entirely.
     + collect_submodules("plugins.govee_ble")
     + collect_submodules("plugins.tuya_lan")
     + collect_submodules("plugins.kasa_lan")
     # python-kasa picks protocol/transport classes per device family at runtime.
     + collect_submodules("kasa")
-    + collect_submodules("plugins.log_husbandry")
     # Only its init is bundled for now, so Admin can list and activate it. Its MCP server runs
     # under the AI Assistant, not this app; a frozen build of it comes with the Connect panel
     # (RHA-139).
     + ["plugins.husbandry_assistant.init"]
     # Named explicitly as well, so they're resolved through Analysis's own PATHEX even if
     # collect_submodules above ever comes back empty again.
-    + ["plugins.govee_ble.init", "plugins.tuya_lan.init", "plugins.kasa_lan.init", "plugins.log_husbandry.init"]
+    + ["plugins.govee_ble.init", "plugins.tuya_lan.init", "plugins.kasa_lan.init"]
     # discover.py is also loaded by name (web/plugin_catalog.py's run_discovery), for the Scan button.
     + ["plugins.govee_ble.discover", "plugins.tuya_lan.discover", "plugins.kasa_lan.discover"]
     # Schema migrations (RHA-101; ADR 0059): every exe that opens the database runs them at startup
@@ -103,7 +100,7 @@ HIDDEN_IMPORTS = (
 )
 
 _REQUIRED_PLUGIN_MODULES = {
-    "plugins.govee_ble.init", "plugins.tuya_lan.init", "plugins.kasa_lan.init", "plugins.log_husbandry.init",
+    "plugins.govee_ble.init", "plugins.tuya_lan.init", "plugins.kasa_lan.init",
     "plugins.husbandry_assistant.init",
     "plugins.govee_ble.discover", "plugins.tuya_lan.discover", "plugins.kasa_lan.discover",
 }

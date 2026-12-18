@@ -9,14 +9,14 @@ from active_plugins import is_plugin_active, read_active_plugins, write_active_p
 
 def test_missing_file_means_nothing_active(active_plugins_path) -> None:
     assert read_active_plugins() == []
-    assert is_plugin_active("log_husbandry") is False
+    assert is_plugin_active("husbandry_assistant") is False
 
 
 def test_write_then_read_round_trip(active_plugins_path) -> None:
-    write_active_plugins(["tuya_lan", "log_husbandry"])
+    write_active_plugins(["tuya_lan", "husbandry_assistant"])
 
-    assert read_active_plugins() == ["tuya_lan", "log_husbandry"]
-    assert is_plugin_active("log_husbandry") is True
+    assert read_active_plugins() == ["tuya_lan", "husbandry_assistant"]
+    assert is_plugin_active("husbandry_assistant") is True
     assert is_plugin_active("govee_ble") is False
 
 
@@ -28,7 +28,7 @@ def test_corrupt_file_treated_as_empty(active_plugins_path) -> None:
 
 
 def test_write_is_atomic_no_leftover_tmp_file(active_plugins_path) -> None:
-    write_active_plugins(["log_husbandry"])
+    write_active_plugins(["husbandry_assistant"])
 
     leftovers = list(active_plugins_path.parent.glob("*.tmp-*"))
     assert leftovers == []

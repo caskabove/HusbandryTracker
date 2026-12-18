@@ -10,7 +10,7 @@ import json
 import sqlite3
 
 from active_plugins import write_active_plugins
-from ingest.ingest import _drain_inbox, _export_log_husbandry_registry, _export_registry, _load_validator
+from ingest.ingest import _drain_inbox, _export_registry, _load_validator
 
 
 def _make_room(conn: sqlite3.Connection, name: str = "Reptile Room") -> int:
@@ -54,9 +54,9 @@ def _make_animal(conn: sqlite3.Connection, enclosure_id: int, name: str = "Bob")
                          (enclosure_id, name)).fetchone()["id"]
 
 
-def _care_event(enclosure_id: int, care_kind: str, **payload_extra) -> dict:
+def _care_event(enclosure_id: int, care_kind: str, plugin: str = "husbandry_assistant", **payload_extra) -> dict:
     return {
-        "schema_version": 1, "plugin": "log_husbandry", "kind": "care_event",
+        "schema_version": 1, "plugin": plugin, "kind": "care_event",
         "external_id": "enclosure:" + str(enclosure_id), "observed_at": "2026-01-01 00:00:00",
         "payload": {"enclosure_id": enclosure_id, "care_kind": care_kind, **payload_extra},
     }
@@ -123,16 +123,26 @@ def test_export_registry_removes_file_for_registered_but_inactive_plugin(json_di
     assert not (json_dirs["registry"] / "govee_ble.json").exists()
 
 
-def test_export_registry_never_deletes_log_husbandry_registry(json_dirs, temp_db, active_plugins_path) -> None:
-    # Regression guard: _export_registry()'s stale-file sweep must not treat log_husbandry.json
-    # as an orphaned device-Plugin file and delete it — that's _export_log_husbandry_registry's
+def test_export_registry_never_deletes_husbandry_assistant_registry(json_dirs, temp_db, active_plugins_path) -> None:
+    # Regression guard: _export_registry()'s stale-file sweep must not treat husbandry_assistant.json
+    # as an orphaned device-Plugin file and delete it — that's _export_husbandry_assistant_registry's
     # own file to own (see CONTEXT.md: Plugin Contract; ADR 0047).
     json_dirs["registry"].mkdir(parents=True, exist_ok=True)
-    (json_dirs["registry"] / "log_husbandry.json").write_text('{"rooms": [], "enclosures": [], "animals": []}', encoding="utf-8")
+    (json_dirs["registry"] / "husbandry_assistant.json").write_text("{}", encoding="utf-8")
 
-    _export_registry()  # no sensor/plug ever references "log_husbandry" — must not be swept as stale
+    _export_registry()  # no sensor/plug ever references "husbandry_assistant" — must not be swept as stale
 
-    assert (json_dirs["registry"] / "log_husbandry.json").exists()
+    assert (json_dirs["registry"] / "husbandry_assistant.json").exists()
+
+
+def test_export_registry_sweeps_retired_log_husbandry_registry(json_dirs, temp_db, active_plugins_path) -> None:
+    # log_husbandry is retired (RHA-140): an upgraded install's leftover export is just stale.
+    json_dirs["registry"].mkdir(parents=True, exist_ok=True)
+    (json_dirs["registry"] / "log_husbandry.json").write_text("{}", encoding="utf-8")
+
+    _export_registry()
+
+    assert not (json_dirs["registry"] / "log_husbandry.json").exists()
 
 
 # --- _drain_inbox --------------------------------------------------------------------------------
@@ -244,7 +254,7 @@ def test_drain_inbox_log_event_defaults_level_and_data(json_dirs, temp_db) -> No
 
 
 def test_care_event_feeding_with_explicit_fields(json_dirs, temp_db, active_plugins_path) -> None:
-    write_active_plugins(["log_husbandry"])
+    write_active_plugins(["husbandry_assistant"])
     enclosure_id = _make_enclosure(temp_db)
     animal_id = _make_animal(temp_db, enclosure_id)
     event = _care_event(enclosure_id, "feeding", animal_id=animal_id, food="large mouse",
@@ -268,7 +278,7 @@ def test_care_event_feeding_with_explicit_fields(json_dirs, temp_db, active_plug
 
 
 def test_care_event_feeding_falls_back_to_last_feeding_detail(json_dirs, temp_db, active_plugins_path) -> None:
-    write_active_plugins(["log_husbandry"])
+    write_active_plugins(["husbandry_assistant"])
     enclosure_id = _make_enclosure(temp_db)
     animal_id = _make_animal(temp_db, enclosure_id)
     # A prior Feeding with a real prey_state/result to repeat.
@@ -301,7 +311,7 @@ def test_care_event_feeding_falls_back_to_last_feeding_detail(json_dirs, temp_db
 
 
 def test_care_event_feeding_falls_back_to_frozen_thawed_with_no_prior_feeding(json_dirs, temp_db, active_plugins_path) -> None:
-    write_active_plugins(["log_husbandry"])
+    write_active_plugins(["husbandry_assistant"])
     enclosure_id = _make_enclosure(temp_db)
     animal_id = _make_animal(temp_db, enclosure_id)
     event = _care_event(enclosure_id, "feeding", animal_id=animal_id, food="large mouse")
@@ -319,7 +329,7 @@ def test_care_event_feeding_falls_back_to_frozen_thawed_with_no_prior_feeding(js
 
 
 def test_care_event_watering_is_enclosure_scoped(json_dirs, temp_db, active_plugins_path) -> None:
-    write_active_plugins(["log_husbandry"])
+    write_active_plugins(["husbandry_assistant"])
     enclosure_id = _make_enclosure(temp_db)
     event = _care_event(enclosure_id, "watering")
     _drop_inbox_file(json_dirs, "care_event", "event1.json", json.dumps(event))
@@ -334,7 +344,7 @@ def test_care_event_watering_is_enclosure_scoped(json_dirs, temp_db, active_plug
 
 
 def test_care_event_quarantines_on_nonexistent_enclosure(json_dirs, temp_db, active_plugins_path) -> None:
-    write_active_plugins(["log_husbandry"])
+    write_active_plugins(["husbandry_assistant"])
     event = _care_event(999, "watering")
     _drop_inbox_file(json_dirs, "care_event", "event1.json", json.dumps(event))
 
@@ -345,14 +355,14 @@ def test_care_event_quarantines_on_nonexistent_enclosure(json_dirs, temp_db, act
 
 
 def test_care_event_quarantines_when_plugin_not_active(json_dirs, temp_db, active_plugins_path) -> None:
-    # log_husbandry wrote this while Active, then got deactivated before Ingest drained it — see
+    # The Skill wrote this while Active, then got deactivated before Ingest drained it — see
     # CONTEXT.md: Active Plugin; ADR 0047. Quarantined, not silently dropped — same "stay visible"
     # reasoning as a stale enclosure_id/animal_id.
     enclosure_id = _make_enclosure(temp_db)
     event = _care_event(enclosure_id, "watering")
     _drop_inbox_file(json_dirs, "care_event", "event1.json", json.dumps(event))
 
-    _drain_inbox(_load_validator())  # must not raise; log_husbandry is not in the (empty) Active Plugin list
+    _drain_inbox(_load_validator())  # must not raise; husbandry_assistant is not in the (empty) Active Plugin list
 
     assert not (json_dirs["inbox"] / "care_event" / "event1.json").exists()
     assert (json_dirs["rejected"] / "care_event" / "event1.json").exists()
@@ -360,7 +370,7 @@ def test_care_event_quarantines_when_plugin_not_active(json_dirs, temp_db, activ
 
 def test_care_event_quarantines_when_animal_belongs_to_different_enclosure(json_dirs, temp_db, active_plugins_path) -> None:
     # The Skill's own Registry snapshot was stale — the Animal moved Enclosures in the meantime.
-    write_active_plugins(["log_husbandry"])
+    write_active_plugins(["husbandry_assistant"])
     real_enclosure_id = _make_enclosure(temp_db, "Reef Tank")
     other_enclosure_id = _make_enclosure(temp_db, "Snake Rack 3")
     animal_id = _make_animal(temp_db, real_enclosure_id)
@@ -373,36 +383,21 @@ def test_care_event_quarantines_when_animal_belongs_to_different_enclosure(json_
     assert (json_dirs["rejected"] / "care_event" / "event1.json").exists()
 
 
-# --- _export_log_husbandry_registry --------------------------------------------------------------
-
-def test_export_log_husbandry_registry_writes_rooms_enclosures_animals(
+def test_care_event_from_retired_log_husbandry_applies_under_its_successor(
     json_dirs, temp_db, active_plugins_path
 ) -> None:
-    from active_plugins import write_active_plugins
-    write_active_plugins(["log_husbandry"])
-    room_id = _make_room(temp_db)
+    # Confirmed and queued by log_husbandry before the upgrade, drained after it was replaced by
+    # the Husbandry Assistant (retired_plugins.py; RHA-140). Still the user's confirmed action, so
+    # it's applied, not quarantined.
+    write_active_plugins(["husbandry_assistant"])
     enclosure_id = _make_enclosure(temp_db)
-    temp_db.execute("UPDATE enclosure SET room_id = ? WHERE id = ?", (room_id, enclosure_id))
-    temp_db.commit()
-    animal_id = _make_animal(temp_db, enclosure_id)
+    event = _care_event(enclosure_id, "watering", plugin="log_husbandry")
+    _drop_inbox_file(json_dirs, "care_event", "event1.json", json.dumps(event))
 
-    _export_log_husbandry_registry()
+    _drain_inbox(_load_validator())
 
-    data = json.loads((json_dirs["registry"] / "log_husbandry.json").read_text(encoding="utf-8"))
-    assert data["rooms"] == [{"id": room_id, "name": "Reptile Room"}]
-    assert data["enclosures"] == [{"id": enclosure_id, "name": "Snake Rack 3", "room_id": room_id}]
-    assert data["animals"] == [{"id": animal_id, "name": "Bob", "enclosure_id": enclosure_id}]
-
-
-def test_export_log_husbandry_registry_removes_file_when_not_active(
-    json_dirs, temp_db, active_plugins_path
-) -> None:
-    json_dirs["registry"].mkdir(parents=True, exist_ok=True)
-    (json_dirs["registry"] / "log_husbandry.json").write_text("{}", encoding="utf-8")
-
-    _export_log_husbandry_registry()  # log_husbandry is not in the (empty) Active Plugin list
-
-    assert not (json_dirs["registry"] / "log_husbandry.json").exists()
+    assert temp_db.execute("SELECT kind FROM care_event WHERE enclosure_id = ?", (enclosure_id,)).fetchone()["kind"] == "watering"
+    assert not (json_dirs["rejected"] / "care_event" / "event1.json").exists()
 
 
 def test_drain_inbox_ignores_event_for_deregistered_device(json_dirs, temp_db, active_plugins_path) -> None:

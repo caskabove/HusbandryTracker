@@ -499,6 +499,29 @@ The newest 10 notes show in the table; older ones are under **Show all** below i
 it again. Notes don't have intervals or reminders, and they don't show up on the Dashboard or in
 View Data.
 
+### 4.9 (Optional) Logging Care by Talking to Your Own AI Assistant
+
+If you already use an AI Assistant such as Claude, the **Husbandry Assistant** Plugin lets you
+tell it what you did in plain words ("fed Sam a large mouse this morning and changed his water")
+instead of clicking through the Care card. It can log Feedings, Waterings, cleanings, weights,
+sheds, Enclosure Notes and Manual Sensor readings, including ones from earlier days. Husbandry
+Tracker never runs an AI of its own, and nothing is shared until you turn this on.
+
+- **Turning it on:** Admin → Plugins → **Husbandry Assistant** → **Activate**.
+- **Nothing is logged without you.** The assistant always shows you one list of everything it's
+  about to log and waits for your go-ahead. If something looks already logged, it shows you the
+  existing entry and asks.
+- **It never makes up numbers.** It may work out *when* something happened ("yesterday" lands at
+  Afternoon; "fed the fish twice today" becomes Morning and Night), but every food, weight or
+  reading comes from you.
+- **Connecting your assistant** from your Account page is coming in a later version. Until then,
+  it's for people running from source: see [Connecting an AI Assistant](#connecting-an-ai-assistant)
+  in Appendix A.
+
+**Used Log Husbandry before?** It's been replaced by the Husbandry Assistant. If it was on, the
+upgrade turns the Husbandry Assistant on in its place and removes the old `/log_husbandry`
+command; you'll see a one-time message saying so the first time the new version starts.
+
 ---
 
 ## 5. Tracking an Animal's Growth and Condition
@@ -857,6 +880,25 @@ python -u plugins\tuya_lan\plugin.py
 Then open a web browser to `http://localhost:22255`. This only works on the computer Husbandry
 Tracker is running on (that's intentional — it's a private, local-only dashboard, not accessible
 from other devices or the internet).
+
+### Connecting an AI Assistant
+
+After activating the Husbandry Assistant (see [4.9](#49-optional-logging-care-by-talking-to-your-own-ai-assistant)),
+point your AI Assistant at its local connection (an MCP server). For Claude Code, run this once
+from a Command Prompt in the project folder (`%CD%` fills in the folder's full path):
+
+```
+claude mcp add husbandry-tracker -- "%CD%\.venv\Scripts\python.exe" "%CD%\plugins\husbandry_assistant\mcp_server.py"
+```
+
+Any other assistant that supports local MCP servers takes the same command, run over stdio: the
+project's `.venv\Scripts\python.exe` followed by the full path to
+`plugins\husbandry_assistant\mcp_server.py`. For better results, also give it the files in
+`plugins\husbandry_assistant\skill\`:
+`SKILL.md` first, then `abilities\log.md`.
+
+Husbandry Tracker must have run for a few seconds since you activated the Plugin, so the assistant
+has a snapshot of your records to read.
 
 ### The Desktop shortcut didn't appear after running `python tray\install.py`
 

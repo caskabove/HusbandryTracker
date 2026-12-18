@@ -114,7 +114,7 @@
       }
     },
     "care_event_payload": {
-      "description": "See CONTEXT.md: Care Event Plugin Event; ADR 0046. Written by a Skill (log_husbandry, or husbandry_assistant — ADR 0068) that has already resolved a Room/Enclosure/Animal name to a real id using its own Registry export — Ingest re-validates enclosure_id/animal_id still exist and still relate the way the event claims, and quarantines (rather than silently dropping) on a mismatch, since this represents a specific, human-confirmed action rather than a routine device poll.",
+      "description": "See CONTEXT.md: Care Event Plugin Event; ADR 0046. Written by a Skill (husbandry_assistant — ADR 0068; formerly the retired log_husbandry) that has already resolved a Room/Enclosure/Animal name to a real id using its own Registry export — Ingest re-validates enclosure_id/animal_id still exist and still relate the way the event claims, and quarantines (rather than silently dropping) on a mismatch, since this represents a specific, human-confirmed action rather than a routine device poll.",
       "type": "object",
       "required": ["enclosure_id", "care_kind"],
       "additionalProperties": false,

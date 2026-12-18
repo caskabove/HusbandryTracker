@@ -1,6 +1,10 @@
 # `/log-husbandry` resolves names itself from a Registry export; Ingest applies and re-validates
 
-**Status**: accepted
+**Status**: superseded by ADR 0068. `log_husbandry` is retired (RHA-140) and its job is now the
+Husbandry Assistant's Log ability. What this ADR decided still holds there: names are resolved
+from a Registry export, and Ingest re-validates and quarantines. An upgraded install with
+`log_husbandry` Active is switched to `husbandry_assistant` on startup (`retired_plugins.py`), and
+care events it queued before the upgrade are still applied.
 
 **Context**: `/log-husbandry` is a Skill (see ADR 0045; CONTEXT.md: Skill) that turns a sentence
 like "fed Bob a large mouse and cleaned his water" into real Care Events. The Skill explicitly must

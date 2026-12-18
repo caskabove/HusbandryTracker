@@ -52,9 +52,9 @@
             {% if plugin.valid %}
             <p class="empty">
                 {% if plugin.kind == "skill" and plugin.active %}
-                Deactivating removes its files from <code>.claude/skills/{{ plugin.name }}/</code>.
+                Deactivating cuts off your AI Assistant: it can no longer read your records or log anything. Nothing already logged is deleted.
                 {% elif plugin.kind == "skill" %}
-                Activating installs a Claude Code skill into this install's own <code>.claude/skills/{{ plugin.name }}/</code> — nothing is written anywhere until you do this.
+                Nothing is shared with an AI Assistant until you activate this and connect one yourself.
                 {% elif plugin.active %}
                 Deactivating stops background updates for every Sensor/Plug on this Plugin right away, and blocks Refresh and on/off commands for them. Nothing is deleted.
                 {% else %}

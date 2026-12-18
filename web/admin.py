@@ -293,10 +293,10 @@ def admin_activate_plugin(name: str):
         plugin_catalog.activate_plugin(name)
     except ValueError as exc:
         return RedirectResponse(url=_plugin_page_url(name, error=str(exc)), status_code=303)
-    # A real action took place (a Skill's files land on disk; a device Plugin's Sensors/Plugs start
-    # being allowed to update again) — see ADR 0052, this gets a notice.
+    # A real action took place (a Skill's AI Assistant connection becomes available; a device
+    # Plugin's Sensors/Plugs start being allowed to update again) — see ADR 0052, this gets a notice.
     if plugin.kind == "skill":
-        notice = f"Installed the {name} Skill into .claude/skills/{name}/."
+        notice = f"{plugin.display_name} activated — connect your AI Assistant to start using it."
     else:
         notice = f"{plugin.display_name} activated — its Sensors/Plugs will resume background updates, and Refresh/Plug commands are allowed again."
     return RedirectResponse(url=_plugin_page_url(name, notice=notice), status_code=303)
@@ -310,7 +310,7 @@ def admin_deactivate_plugin(name: str):
     except ValueError as exc:
         return RedirectResponse(url=_plugin_page_url(name, error=str(exc)), status_code=303)
     if plugin.kind == "skill":
-        notice = f"Removed the {name} Skill files from .claude/skills/{name}/."
+        notice = f"{plugin.display_name} deactivated — your AI Assistant can no longer read or log your records."
     else:
         notice = f"{plugin.display_name} deactivated — its Sensors/Plugs stop updating, and Refresh/Plug commands are now blocked."
     return RedirectResponse(url=_plugin_page_url(name, notice=notice), status_code=303)
