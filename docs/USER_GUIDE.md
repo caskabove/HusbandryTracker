@@ -524,6 +524,19 @@ Tracker never runs an AI of its own, and nothing is shared until you turn this o
   Overdue and due-soon follow the same colors as your Dashboard, so the assistant and the app
   always agree. A Room Sensor standing in for an Enclosure's own is reported as-is, never called
   too hot or too cold, just as on the Dashboard.
+- **Care questions come from your Knowledge Base.** Ask "what humidity does a corn snake need?"
+  and the assistant answers from your own Knowledge Base (App Admin → Knowledge Base) and says so.
+  Anything it doesn't cover may come from the assistant's general knowledge, and it'll tell you
+  which is which. Where your own animals are set up differently (a Target Range or Care Interval),
+  it points that out.
+- **Updating the Knowledge Base (Admin).** Tell it a value, or say "update the Knowledge Base from"
+  a web page. Your assistant reads the page itself; Husbandry Tracker never goes online for it.
+  You see every field it wants to change, current next to new, and accept all or some. It only
+  uses values the page actually states, and only in fields the Knowledge Base already has.
+- **Where every number came from.** Each Knowledge Base row has a **Source** column: the web
+  address its values came from, or "told by Admin", and the day it was set. Built-in species start
+  with the original seed document. If you change a value on the Knowledge Base page without
+  entering a new Source, it becomes "told by Admin".
 - **Connecting your assistant** from your Account page is coming in a later version. Until then,
   it's for people running from source: see [Connecting an AI Assistant](#connecting-an-ai-assistant)
   in Appendix A.

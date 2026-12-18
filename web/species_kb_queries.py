@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import date
 import sys
 from pathlib import Path
 
@@ -76,17 +77,39 @@ def _field_value(raw: str | None, kind: str) -> float | str | None:
     return raw if kind == "text" else float(raw)
 
 
+TOLD_BY_ADMIN = "told by Admin"
+
+
+def _today() -> str:
+    return date.today().isoformat()
+
+
+def normalize_source(source: str | None) -> str | None:
+    """A Knowledge Base Source is a web address or "told by Admin" (see CONTEXT.md: Knowledge Base).
+    None for blank. Anything else is refused, so the page always says where a value came from."""
+    source = (source or "").strip()
+    if not source:
+        return None
+    if source.lower() == TOLD_BY_ADMIN.lower():
+        return TOLD_BY_ADMIN
+    if re.match(r"^https?://\S+$", source):
+        return source
+    raise ValueError('A Source is a web address (starting http:// or https://), or "told by Admin".')
+
+
 def create_profile(category_key: str, common_name: str, scientific_name: str | None, notes: str | None,
-                    field_values: dict[str, str | None]) -> int:
+                    field_values: dict[str, str | None], source: str | None = None) -> int:
+    """source: a URL or "told by Admin"; blank means told by Admin, since it was typed in here."""
     category = category_by_key(category_key)
     common_name = common_name.strip()
     if not common_name:
         raise ValueError("Enter a common name.")
+    source = normalize_source(source) or TOLD_BY_ADMIN
     with get_connection() as conn:
         profile_key = _unique_profile_key(conn, category.table, _slugify(common_name))
         (next_order,) = conn.execute(f"SELECT COALESCE(MAX(sort_order), -1) + 1 FROM {category.table}").fetchone()
-        columns = ["profile_key", "common_name", "scientific_name", "notes", "sort_order"]
-        values: list = [profile_key, common_name, scientific_name or None, notes or None, next_order]
+        columns = ["profile_key", "common_name", "scientific_name", "notes", "sort_order", "source", "source_at"]
+        values: list = [profile_key, common_name, scientific_name or None, notes or None, next_order, source, _today()]
         for field in category.fields:
             columns.append(field.column)
             values.append(_field_value(field_values.get(field.column), field.kind))
@@ -98,19 +121,111 @@ def create_profile(category_key: str, common_name: str, scientific_name: str | N
 
 
 def update_profile(category_key: str, profile_id: int, common_name: str, scientific_name: str | None,
-                    notes: str | None, field_values: dict[str, str | None]) -> None:
+                    notes: str | None, field_values: dict[str, str | None], source: str | None = None) -> None:
+    """Saves the whole row from the Knowledge Base page. The Source follows the values (see
+    CONTEXT.md: Knowledge Base): if any care value changed, it becomes the Source the Admin typed
+    if they changed that too, otherwise "told by Admin", since the old Source no longer describes
+    the new values. A Source changed on its own just updates. Either way source_at becomes today.
+    Saving with nothing changed leaves both alone."""
     category = category_by_key(category_key)
     common_name = common_name.strip()
     if not common_name:
         raise ValueError("Enter a common name.")
     with get_connection() as conn:
+        current = conn.execute(f"SELECT * FROM {category.table} WHERE id = ?", (profile_id,)).fetchone()
+        if current is None:
+            raise ValueError("That Knowledge Base row no longer exists.")
+        # The page sends the current Source back on every save; only a changed one is checked, since
+        # the seed document's name isn't a web address but is a perfectly good Source.
+        raw_source = (source or "").strip()
+        submitted_source = None if raw_source in ("", current["source"] or "") else normalize_source(raw_source)
         columns = ["common_name", "scientific_name", "notes"]
         values: list = [common_name, scientific_name or None, notes or None]
+        values_changed = False
         for field in category.fields:
+            value = _field_value(field_values.get(field.column), field.kind)
+            values_changed |= value != current[field.column]
             columns.append(field.column)
-            values.append(_field_value(field_values.get(field.column), field.kind))
+            values.append(value)
+        source_changed = submitted_source is not None and submitted_source != current["source"]
+        if values_changed or source_changed:
+            columns += ["source", "source_at"]
+            values += [submitted_source if source_changed else TOLD_BY_ADMIN, _today()]
         set_clause = ", ".join(f"{col} = ?" for col in columns)
         conn.execute(f"UPDATE {category.table} SET {set_clause} WHERE id = ?", (*values, profile_id))
+
+
+def _check_ranges(category: ProfileCategory, row: dict) -> None:
+    """Every "<x>_min..." field has a "<x>_max..." partner (basking_min_f/basking_max_f, ph_min/
+    ph_max, ...); a change may not leave a min above its max."""
+    columns = {f.column for f in category.fields}
+    for field in category.fields:
+        partner = field.column.replace("_min", "_max", 1)
+        if "_min" not in field.column or partner not in columns:
+            continue
+        low, high = row.get(field.column), row.get(partner)
+        if low is not None and high is not None and low > high:
+            raise ValueError(f"{field.label} ({low}) would be above its max ({high}).")
+
+
+def apply_assistant_change(category_key: str, values: dict, source: str, profile_key: str | None = None,
+                           expected: dict | None = None, common_name: str | None = None,
+                           scientific_name: str | None = None) -> str:
+    """A Knowledge Base change the Admin accepted through the Husbandry Assistant (see CONTEXT.md:
+    Knowledge Base; ADR 0068), applied by Ingest. Only fields the Knowledge Base already has, with
+    the source's own values; sets Source and source_at. With profile_key it updates that row, but
+    only if each changed field still holds the `expected` value the Admin was shown: an edit made
+    on the page since then wins, and this is refused. Without it, adds a new row in the category.
+    Returns the row's profile_key. Raises ValueError for anything it won't apply."""
+    category = category_by_key(category_key)
+    fields = {f.column: f for f in category.fields}
+    source = normalize_source(source)
+    if source is None:
+        raise ValueError("A Knowledge Base change needs its Source.")
+    if not values:
+        raise ValueError("A Knowledge Base change needs at least one value.")
+    for column, value in values.items():
+        field = fields.get(column)
+        if field is None:
+            raise ValueError(f"The {category.label} Knowledge Base has no field {column!r}.")
+        if field.kind == "text" and not isinstance(value, str):
+            raise ValueError(f"{field.label} takes text.")
+        if field.kind == "number" and (isinstance(value, bool) or not isinstance(value, (int, float))):
+            raise ValueError(f"{field.label} takes a number.")
+    with get_connection() as conn:
+        if profile_key is None:
+            common_name = (common_name or "").strip()
+            if not common_name:
+                raise ValueError("A new Knowledge Base row needs a common name.")
+            for other in PROFILE_CATEGORIES:
+                clash = conn.execute(
+                    f"SELECT common_name FROM {other.table} WHERE lower(common_name) = lower(?) "
+                    f"OR (? IS NOT NULL AND lower(scientific_name) = lower(?))",
+                    (common_name, scientific_name, scientific_name)).fetchone()
+                if clash is not None:
+                    raise ValueError(f"{clash['common_name']} is already in the {other.label} Knowledge Base.")
+            _check_ranges(category, values)
+            new_key = _unique_profile_key(conn, category.table, _slugify(common_name))
+            (next_order,) = conn.execute(f"SELECT COALESCE(MAX(sort_order), -1) + 1 FROM {category.table}").fetchone()
+            columns = ["profile_key", "common_name", "scientific_name", "sort_order", "source", "source_at", *values]
+            conn.execute(
+                f"INSERT INTO {category.table} ({', '.join(columns)}) VALUES ({', '.join('?' for _ in columns)})",
+                (new_key, common_name, (scientific_name or "").strip() or None, next_order, source, _today(),
+                 *values.values()))
+            return new_key
+        current = conn.execute(f"SELECT * FROM {category.table} WHERE profile_key = ?", (profile_key,)).fetchone()
+        if current is None:
+            raise ValueError(f"{profile_key!r} is no longer in the {category.label} Knowledge Base.")
+        expected = expected or {}
+        for column in values:
+            if column in expected and current[column] != expected[column]:
+                raise ValueError(f"{fields[column].label} for {current['common_name']} was changed since the "
+                                 f"Admin reviewed this (now {current[column]!r}); review it again.")
+        _check_ranges(category, {**dict(current), **values})
+        set_clause = ", ".join(f"{column} = ?" for column in values)
+        conn.execute(f"UPDATE {category.table} SET {set_clause}, source = ?, source_at = ? WHERE id = ?",
+                     (*values.values(), source, _today(), current["id"]))
+        return profile_key
 
 
 def delete_profile(category_key: str, profile_id: int) -> None:

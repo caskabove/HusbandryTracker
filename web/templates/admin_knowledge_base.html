@@ -21,6 +21,9 @@
             the Enclosure and Sensor forms (Setup Wizard, Add New Pet Wizard, and ordinary Admin
             alike) — see CONTEXT.md: Knowledge Base. Editing a row here changes what those forms
             suggest the next time it's picked; it never changes an Animal or Sensor already saved.</p>
+        <p class="empty">Every row shows its <strong>Source</strong>: where its current values came from
+            (a web address, or "told by Admin") and the day it was set. Changing a value without
+            changing the Source sets it to "told by Admin".</p>
 
         <div class="kb-search-bar">
             <input type="search" placeholder="Search every table by common or scientific name…"
@@ -47,7 +50,8 @@
                         {% for field in category.fields %}
                         <th>{{ field.label }}{% if field.unit %} ({{ field.unit }}){% endif %}</th>
                         {% endfor %}
-                        <th>Notes / Sources</th>
+                        <th>Notes</th>
+                        <th>Source</th>
                         <th></th>
                     </tr>
                 </thead>
@@ -67,6 +71,12 @@
                         </td>
                         {% endfor %}
                         <td><input form="{{ form_id }}" class="kb-text" type="text" name="notes" value="{{ row.notes or '' }}"></td>
+                        <td class="kb-source">
+                            <input form="{{ form_id }}" class="kb-text" type="text" name="source" value="{{ row.source or '' }}"
+                                   placeholder="web address or told by Admin" aria-label="Source">
+                            {% if row.source and row.source.startswith('http') %}<a href="{{ row.source }}" target="_blank" rel="noopener noreferrer" title="Open the Source">&#8599;</a>{% endif %}
+                            {% if row.source_at %}<small class="kb-source-at">{{ row.source_at }}</small>{% endif %}
+                        </td>
                         <td>
                             <button form="{{ form_id }}" type="submit">save</button> ·
                             <form method="post" action="/admin/app/knowledge-base/{{ category.key }}/{{ row.id }}/delete" class="inline-form">
@@ -87,7 +97,8 @@
                             {% endif %}
                         </td>
                         {% endfor %}
-                        <td><input form="{{ new_form_id }}" class="kb-text" type="text" name="notes" placeholder="sources"></td>
+                        <td><input form="{{ new_form_id }}" class="kb-text" type="text" name="notes" placeholder="notes"></td>
+                        <td><input form="{{ new_form_id }}" class="kb-text" type="text" name="source" placeholder="web address (blank = told by Admin)" aria-label="Source"></td>
                         <td><button form="{{ new_form_id }}" type="submit">+ add</button></td>
                     </tr>
                 </tbody>

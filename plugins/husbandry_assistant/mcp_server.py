@@ -47,12 +47,19 @@ queue new entries. Rules that always apply:
 - Questions about their records ("what's overdue?", "when did I last feed Sam?", "how warm has
   the tub been?") are answered from care_status, history and sensor_readings, never from memory,
   and never write anything. Overdue means the tool's status says red; don't work it out yourself.
+- Care questions: Knowledge Base first (knowledge_base_lookup), and say the numbers come from it.
+  Anything it doesn't cover may come from your own knowledge, labelled as such. Where the two
+  disagree, the Knowledge Base value is the answer and you point out the difference.
+- Knowledge Base changes are the Admin's only. Use only the fields it has and only values the
+  source states; never split one range into several. Show knowledge_base_change's field-by-field
+  list and apply only what the Admin accepts. Husbandry Tracker never fetches a web page: you read
+  it, or ask the user to paste the text.
 - Temperatures are °F.
 - Entries apply when Husbandry Tracker next runs its Ingest; say so instead of claiming they're
   already on the Dashboard.
 """
 
-server = MCPServer(name="Husbandry Tracker", instructions=INSTRUCTIONS, version="0.4.0")
+server = MCPServer(name="Husbandry Tracker", instructions=INSTRUCTIONS, version="0.5.0")
 
 _READ = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
 _WRITE = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False)
@@ -74,6 +81,8 @@ def _tool(annotations: ToolAnnotations) -> Callable:
 
 CareKind = Literal["feeding", "watering", "spot_clean", "deep_clean"]
 RecordType = Literal["care_event", "animal_log", "shed_log", "enclosure_note", "manual_reading"]
+KbCategory = Literal["snake", "lizard", "insect", "saltwater_fish", "freshwater_fish", "saltwater_invert",
+                     "freshwater_invert"]
 
 
 @_tool(_READ)
@@ -146,8 +155,37 @@ def find_duplicates(enclosure_id: int, care_kind: CareKind, when: str | None = N
 @_tool(_READ)
 def knowledge_base_lookup(query: str) -> list[dict]:
     """Care numbers from the user's own Knowledge Base for species whose common or scientific name
-    contains the query. Quote these as coming from their Knowledge Base."""
+    contains the query, with each row's Source, and `your_setup`: the user's own Animals of that
+    species with their Care Intervals and Target Ranges to compare. Quote the numbers as coming
+    from their Knowledge Base."""
     return core.kb_lookup(query)
+
+
+@_tool(_READ)
+def knowledge_base_fields(category: KbCategory) -> dict:
+    """The fields a Knowledge Base category has. A change may only set these."""
+    return core.knowledge_base_fields(category)
+
+
+@_tool(_READ)
+def knowledge_base_change(category: KbCategory, values: dict[str, float | str], source: str,
+                          profile_key: str | None = None, common_name: str | None = None) -> dict:
+    """Lay out a proposed Knowledge Base change field by field (current vs. from the source) for the
+    Admin to accept in whole or in part. values maps field -> the value the source states. source
+    is the page's web address, or "told by Admin". profile_key for an existing row; common_name
+    for a species not in the Knowledge Base yet. Writes nothing."""
+    return core.knowledge_base_change(category, values, source, profile_key, common_name)
+
+
+@_tool(_WRITE)
+def update_knowledge_base(category: KbCategory, values: dict[str, float | str], source: str, confirmed: bool,
+                          profile_key: str | None = None, common_name: str | None = None,
+                          scientific_name: str | None = None) -> dict:
+    """Queue the Knowledge Base change the Admin accepted: only the accepted fields. Requires
+    confirmed=true after the Admin approved exactly these values. Only the Admin may change the
+    Knowledge Base."""
+    return core.update_knowledge_base(category, values, source, confirmed, profile_key, common_name,
+                                      scientific_name)
 
 
 @_tool(_WRITE)
