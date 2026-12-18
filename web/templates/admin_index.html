@@ -381,6 +381,13 @@
                             Always On (e.g. a pump that runs continuously — no schedule to set)
                         </label>
                     </div>
+                    {# Heat Source (CONTEXT.md: Heat Source; ADR 0067; RHA-136): pre-ticked from the Purpose
+                       or a Thermostat until you tick or untick it yourself (web/static/app.js). #}
+                    <input type="hidden" name="heat_source_shown" value="1">
+                    <label class="checkbox">
+                        <input type="checkbox" name="heat_source" value="true" data-heat-source-guess="{{ HEAT_SOURCE_PATTERN }}">
+                        Heat Source: Urgent Alerts if this fails (it powers a basking lamp, CHE, heat mat, tape, panel or similar)
+                    </label>
                     <div id="add-plug-schedule" class="mode-fields" style="display:none">
                         <div class="schedule-cycle">
                             <label>Target on-time <input type="time" name="target_on_time"></label>

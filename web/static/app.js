@@ -1286,3 +1286,24 @@ async function copyCommand(button) {
     }
     setTimeout(function () { button.textContent = "Copy"; }, 2000);
 }
+
+// Heat Source (CONTEXT.md: Heat Source; RHA-136): the Add Plug form pre-ticks its box when the
+// Purpose reads like heat or the Plug is Thermostat-Controlled, using the server's own pattern,
+// until the keeper ticks or unticks it themselves.
+document.querySelectorAll('input[data-heat-source-guess]').forEach(function (box) {
+    var form = box.form;
+    var pattern = new RegExp(box.dataset.heatSourceGuess, 'i');
+    var touched = false;
+    box.addEventListener('change', function () { touched = true; });
+    function guess() {
+        if (touched) return;
+        var purpose = form.elements.purpose ? form.elements.purpose.value : '';
+        var kind = form.elements.controller_kind ? form.elements.controller_kind.value : '';
+        box.checked = kind === 'thermostat' || pattern.test(purpose);
+    }
+    ['purpose', 'controller_kind'].forEach(function (name) {
+        var field = form.elements[name];
+        if (field) { field.addEventListener('input', guess); field.addEventListener('change', guess); }
+    });
+    guess();
+});

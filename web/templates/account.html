@@ -32,8 +32,45 @@
                 <label class="checkbox"><input type="checkbox" name="receive_all_alerts" value="true" {% if alerts_user.receive_all_alerts %}checked{% endif %}>
                     Receive every Alert, including other keepers' (a safety net for the collective)</label>
                 {% endif %}
+                <label class="checkbox"><input type="checkbox" name="urgent_breaks_dnd" value="true" {% if alerts_user.urgent_breaks_dnd %}checked{% endif %}>
+                    Let urgent Alerts break through Do Not Disturb</label>
+                <p class="help-text">Urgent Alerts are a temperature out of range, or a Heat Source plug that stops
+                    responding or stops drawing power. They repeat every 10 minutes (up to 3 times) until fixed,
+                    then go to the Admin too. Everything else arrives once, at normal high priority.</p>
                 <div><button type="submit">Save Alerts</button></div>
             </form>
+            {% if phone and phone.guessable %}
+            <p class="error-banner">{{ phone.warning }} Use <strong>Set up phone alerts</strong> below for a long random one.</p>
+            {% endif %}
+            {# Phone setup (CONTEXT.md: Alert Topic; ADR 0067; RHA-136). #}
+            <h3>Set up phone alerts</h3>
+            {% if ntfy_server_url %}
+            <form method="post" action="/account/alerts/phone" class="inline-form"
+                  {% if alerts_user.ntfy_topic %}onsubmit="return confirm('Make a new topic? Phones subscribed to your current one stop getting your Alerts until they scan the new code.');"{% endif %}>
+                <button type="submit">{{ "Make a new topic" if alerts_user.ntfy_topic else "Set up phone alerts" }}</button>
+            </form>
+            {% if phone and phone.qr %}
+            <div class="phone-alerts">
+                <div class="phone-alerts-qr">{{ phone.qr }}</div>
+                <div>
+                    <p><strong>Android:</strong> install the ntfy app, then scan this code with your phone's camera
+                        and open it in ntfy. Scan it on as many phones as you like.</p>
+                    <p><strong>iPhone:</strong> install the ntfy app, tap <strong>+</strong>, and paste this topic:
+                        <code id="ntfy-topic">{{ alerts_user.ntfy_topic }}</code>
+                        <button type="button" onclick="var t = document.getElementById('ntfy-topic'); if (navigator.clipboard) { navigator.clipboard.writeText(t.textContent); this.textContent = 'Copied'; } else { var r = document.createRange(); r.selectNodeContents(t); getSelection().removeAllRanges(); getSelection().addRange(r); this.textContent = 'Selected: press Ctrl+C'; }">Copy</button>
+                        {% if ntfy_server_url.rstrip('/') != 'https://ntfy.sh' %}(server: <code>{{ ntfy_server_url }}</code>){% endif %}</p>
+                    <form method="post" action="/account/alerts/test" class="inline-form">
+                        <button type="submit">Send test alert</button>
+                    </form>
+                    <p class="help-text">The test arrives as an urgent alert. On Android, long-press it, open its
+                        notification settings and turn on <strong>Override Do Not Disturb</strong> so urgent Alerts
+                        can wake you. On iPhone, allow ntfy's notifications (and Time Sensitive ones, if asked).</p>
+                </div>
+            </div>
+            {% endif %}
+            {% else %}
+            <p class="help-text">The Admin needs to set the ntfy server first.</p>
+            {% endif %}
         </section>
         {% endif %}
         {% if reports %}

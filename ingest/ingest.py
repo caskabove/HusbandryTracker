@@ -808,6 +808,7 @@ def _run_periodic_unreachable_checks() -> None:
         alerts.evaluate_sensor_unreachable(sensor_id)
     for plug_id in plug_ids:
         alerts.evaluate_plug_unreachable(plug_id)
+    alerts.repeat_urgent_alerts()  # Urgent Alerts' repeats and escalation (RHA-136; ADR 0067)
 
 
 def _unique_backup_path(reason: str) -> Path:

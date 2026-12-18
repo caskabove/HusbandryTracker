@@ -33,6 +33,7 @@ from web import graphs_queries as gq
 from web import plugin_catalog
 from web import plugin_queries as pq
 from web import mailer
+from web.heat_source import HEAT_SOURCE_PATTERN
 from web import status_report
 from web import species_kb_queries as skq
 from web import view_data_queries as vd
@@ -51,6 +52,8 @@ router = APIRouter(prefix="/admin")
 templates = Jinja2Templates(directory=_WEB_DIR / "templates")
 install_theme(templates)  # data-theme on <html> (see web/theme.py; RHA-118)
 templates.env.globals["care_interval_status"] = care_interval_status
+# Heat Source (RHA-136): the Add Plug form pre-ticks its box with the same guess as the server.
+templates.env.globals["HEAT_SOURCE_PATTERN"] = HEAT_SOURCE_PATTERN
 templates.env.globals["target_range_status"] = target_range_status
 templates.env.globals["schedule_drift_status"] = schedule_drift_status
 templates.env.globals["acknowledged_drift_status"] = acknowledged_drift_status
@@ -1380,6 +1383,8 @@ def admin_create_plug(
     kasa_mac: str = Form(""),
     kasa_outlet: str = Form(""),
     kasa_host: str = Form(""),
+    heat_source: bool = Form(False),
+    heat_source_shown: str = Form(""),
 ):
     if room_id:
         require_admin(request)  # a Room's Plugs are the Admin's (ADR 0065)
@@ -1397,7 +1402,8 @@ def admin_create_plug(
                            controller_kind, _f_to_c(target_temp_f), target_humidity_pct, always_on,
                            target_on_time_2=target_on_time_2 or None, target_off_time_2=target_off_time_2 or None,
                            target_on_time_3=target_on_time_3 or None, target_off_time_3=target_off_time_3 or None,
-                           plugin=plug_plugin, kasa_mac=kasa_mac, kasa_outlet=kasa_outlet, kasa_host=kasa_host)
+                           plugin=plug_plugin, kasa_mac=kasa_mac, kasa_outlet=kasa_outlet, kasa_host=kasa_host,
+                           heat_source=heat_source if heat_source_shown else None)
     except ValueError as exc:
         return RedirectResponse(url=f"/admin/?error={quote(str(exc))}", status_code=303)
     return RedirectResponse(url="/admin/", status_code=303)
@@ -1575,6 +1581,8 @@ def admin_update_plug(
     kasa_mac: str = Form(""),
     kasa_outlet: str = Form(""),
     kasa_host: str = Form(""),
+    heat_source: bool = Form(False),
+    heat_source_shown: str = Form(""),
 ):
     _require_admin_for_room_plug(request, plug_id, room_id)
     try:
@@ -1587,7 +1595,8 @@ def admin_update_plug(
                        always_on,
                        target_on_time_2=target_on_time_2 or None, target_off_time_2=target_off_time_2 or None,
                        target_on_time_3=target_on_time_3 or None, target_off_time_3=target_off_time_3 or None,
-                       plugin=plug_plugin, kasa_mac=kasa_mac, kasa_outlet=kasa_outlet, kasa_host=kasa_host)
+                       plugin=plug_plugin, kasa_mac=kasa_mac, kasa_outlet=kasa_outlet, kasa_host=kasa_host,
+                       heat_source=heat_source if heat_source_shown else None)
     except ValueError as exc:
         return RedirectResponse(url=f"/admin/plugs/{plug_id}/edit?error={quote(str(exc))}", status_code=303)
     return RedirectResponse(url="/admin/", status_code=303)

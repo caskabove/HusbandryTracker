@@ -22,6 +22,7 @@ from urllib.parse import quote
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import markdown
+from markupsafe import Markup
 from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -42,9 +43,11 @@ from web.image_storage import IMAGES_DIR
 from web.login import router as login_router
 from web.queries import CARE_EVENT_KINDS, assign_enclosure_room, get_dashboard_data, log_reading, reorder_rooms
 from web.setup import router as setup_router
+from ingest import alerts
 from web.status import care_interval_status, target_range_status
 from web import assistant_connect
 from web import mailer
+from web import phone_alerts
 from web import status_report
 from web import auth_queries as auth_q
 from web.theme import DEFAULT_SWATCH, THEMES, install as install_theme, theme_for_request
@@ -198,6 +201,13 @@ def _account_response(request: Request, notice: str | None = None, error: str | 
                      "vendor_labels": assistant_connect.vendor_labels(),
                      "vendors": assistant_connect.vendors(new_assistant_key) if new_assistant_key else None,
                      "new_key": new_assistant_key}
+    alerts_user = auth_q.get_user_by_id(user["id"]) if guest is not None else None
+    phone = None
+    if alerts_user is not None and alerts_user["ntfy_topic"]:
+        link = phone_alerts.subscribe_link(settings_row["ntfy_server_url"], alerts_user["ntfy_topic"])
+        phone = {"link": link, "qr": Markup(phone_alerts.qr_svg(link)) if link else None,
+                 "guessable": phone_alerts.is_guessable(alerts_user["ntfy_topic"]),
+                 "warning": phone_alerts.GUESSABLE_WARNING}
     # Status Reports (CONTEXT.md: Status Report; ADR 0066; RHA-135): the Admin and Keepers.
     reports = None
     if guest is not None:
@@ -210,7 +220,9 @@ def _account_response(request: Request, notice: str | None = None, error: str | 
         "guest": guest,
         "reports": reports,
         # Alerts card (RHA-134): the viewer's own topic, shown to the Admin and Keepers only.
-        "alerts_user": auth_q.get_user_by_id(user["id"]) if guest is not None else None,
+        "alerts_user": alerts_user,
+        # Phone alerts (RHA-136): the QR code for the account's topic, and a guessable-topic warning.
+        "phone": phone,
         "ntfy_server_url": settings_row["ntfy_server_url"] if settings_row else None,
         "assistant": assistant,
         "themes": THEMES,
@@ -308,15 +320,39 @@ def account_set_theme(request: Request, theme: str = Form("")):
 
 
 @app.post("/account/alerts")
-def account_set_alerts(request: Request, ntfy_topic: str = Form(""), receive_all_alerts: bool = Form(False)):
-    """The account's own Alert topic, and the Admin's "receive every Alert" switch (see CONTEXT.md:
-    Alert; RHA-134). A guest can't reach this (web/auth.py's allow-list)."""
+def account_set_alerts(request: Request, ntfy_topic: str = Form(""), receive_all_alerts: bool = Form(False),
+                       urgent_breaks_dnd: bool = Form(False)):
+    """The account's own Alert topic, the Admin's "receive every Alert" switch (see CONTEXT.md:
+    Alert; RHA-134) and "Let urgent Alerts break through Do Not Disturb" (RHA-136). A guest can't
+    reach this (web/auth.py's allow-list)."""
     user = request.state.user
     try:
-        auth_q.set_alert_settings(user["id"], ntfy_topic, receive_all_alerts)
+        auth_q.set_alert_settings(user["id"], ntfy_topic, receive_all_alerts, urgent_breaks_dnd)
     except ValueError as exc:
         return RedirectResponse(url=f"/account?error={quote(str(exc))}#alerts", status_code=303)
     return RedirectResponse(url=f"/account?notice={quote('Alerts saved.')}#alerts", status_code=303)
+
+
+@app.post("/account/alerts/phone")
+def account_set_up_phone_alerts(request: Request):
+    """Set up phone alerts (RHA-136): a new long random topic, shown back as a QR code to scan in
+    the ntfy app. Replaces any typed topic, so phones on the old one stop getting Alerts."""
+    user = auth_q.get_user_by_id(request.state.user["id"])
+    auth_q.set_alert_settings(user["id"], phone_alerts.new_topic(), bool(user["receive_all_alerts"]),
+                              bool(user["urgent_breaks_dnd"]))
+    return RedirectResponse(url=f"/account?notice={quote('New alert topic made: scan the code below on your phone.')}#alerts",
+                            status_code=303)
+
+
+@app.post("/account/alerts/test")
+def account_send_test_alert(request: Request):
+    user = auth_q.get_user_by_id(request.state.user["id"])
+    try:
+        alerts.send_test_alert(user["ntfy_topic"])
+    except ValueError as exc:
+        return RedirectResponse(url=f"/account?error={quote(str(exc))}#alerts", status_code=303)
+    return RedirectResponse(url=f"/account?notice={quote('Test alert sent at urgent priority. It should arrive within a few seconds.')}#alerts",
+                            status_code=303)
 
 
 @app.post("/account/guest")

@@ -62,6 +62,7 @@ from db.migrations import m0038_per_keeper_alerts
 from db.migrations import m0039_kb_source
 from db.migrations import m0040_assistant_keys
 from db.migrations import m0041_status_reports
+from db.migrations import m0042_urgent_alerts
 
 MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (1, "action_tracking", m0001_action_tracking.migrate),
@@ -105,6 +106,7 @@ MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (39, "kb_source", m0039_kb_source.migrate),
     (40, "assistant_keys", m0040_assistant_keys.migrate),
     (41, "status_reports", m0041_status_reports.migrate),
+    (42, "urgent_alerts", m0042_urgent_alerts.migrate),
 ]
 
 LATEST_VERSION = MIGRATIONS[-1][0]

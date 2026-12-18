@@ -704,20 +704,37 @@ when something broke and when it got fixed.
 **Setting it up** uses **[ntfy](https://ntfy.sh)**, a free, no-account-needed push notification
 app:
 
-1. Install the **ntfy** app on your phone (search your phone's app store) — or use
-   [ntfy.sh](https://ntfy.sh) in a browser if you'd rather.
-2. In the app, **subscribe to a topic** — pick any name nobody else is likely to guess (it's not
-   password-protected, so something like `husbandrytracker-yourname-4821` is safer than plain
-   `husbandrytracker`). This is like a private radio channel: whoever subscribes to the same topic
-   name gets the same notifications.
-3. Once per install, the Admin opens **Admin**, and in the **App Settings** card enters:
+1. Once per install, the Admin opens **Admin**, and in the **App Settings** card enters:
    - **ntfy Server URL**: `https://ntfy.sh` (unless you're self-hosting your own ntfy server)
    - **Alert Debounce (minutes)**: how long a problem has to persist before anyone is notified
      (default 10)
 
    and clicks **Save**.
-4. Each person then opens **Account**, types the exact topic they subscribed to under **Alerts**,
-   and clicks **Save Alerts**.
+2. Each person installs the **ntfy** app on their phone, opens **Account**, and under **Alerts**
+   clicks **Set up phone alerts**. Husbandry Tracker makes a long random topic (like
+   `ht-k7q2m9x4f8w3`) and shows it as a QR code.
+   - **Android:** scan the code with the phone's camera and open it in ntfy; it subscribes for you.
+   - **iPhone:** in ntfy, tap **+** and paste the topic (the **Copy** button copies it).
+   - Scan it on as many phones as you like: everyone subscribed gets the same Alerts.
+3. Click **Send test alert**. It arrives as an urgent alert. On Android, long-press it, open its
+   notification settings and turn on **Override Do Not Disturb**, so urgent Alerts can wake you at
+   night. On iPhone, allow ntfy's notifications (and Time Sensitive ones, if asked).
+
+A topic works like a private radio channel with no password: anyone who knows it can read it. You
+can still type your own topic instead, but if it's short or easy to guess, the Account page warns
+you.
+
+**Urgent Alerts** are the ones worth waking up for: a **temperature** out of its Target Range, or a
+**Heat Source** plug that stops responding or stops drawing power. They're sent at ntfy's top
+priority, and repeat every 10 minutes (up to 3 more times) until fixed. If one about your
+Enclosure still isn't fixed after that, it also goes to the Admin. Every other Alert arrives once,
+at high priority, and "resolved" notices are never urgent. Untick **Let urgent Alerts break
+through Do Not Disturb** on your Account page if you'd rather they arrive like any other.
+
+**Heat Source** is a box on each plug's edit page: "Urgent Alerts if this fails". It's ticked for
+you when the plug's Purpose sounds like heat (heat, basking, CHE, UTH, mat, tape, panel and so on)
+or the plug is Thermostat-Controlled, but the box is what counts. After upgrading, check that your
+heat plugs are ticked and nothing else is.
 
 **Who gets what:** an Alert about an Enclosure's Sensor or Plug goes to that Enclosure's Owner. An
 Alert about a Room's own Sensor or Plug goes to the Admin and to every keeper with an Enclosure in

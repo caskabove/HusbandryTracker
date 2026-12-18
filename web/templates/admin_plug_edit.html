@@ -133,6 +133,12 @@
                         Always On (e.g. a pump that runs continuously — no schedule to set)
                     </label>
                 </div>
+                {# Heat Source (CONTEXT.md: Heat Source; ADR 0067; RHA-136). #}
+                <input type="hidden" name="heat_source_shown" value="1">
+                <label class="checkbox">
+                    <input type="checkbox" name="heat_source" value="true" {% if plug.heat_source %}checked{% endif %}>
+                    Heat Source: Urgent Alerts if this fails (it powers a basking lamp, CHE, heat mat, tape, panel or similar)
+                </label>
                 {% set schedule_hidden = plug.controller_kind != "timer" %}
                 <div id="edit-plug-schedule" class="mode-fields" {% if schedule_hidden %}style="display:none"{% endif %}>
                     {# Up to 3 on/off cycles (see CONTEXT.md: Target Schedule; ADR 0057) — Cycle 2/3

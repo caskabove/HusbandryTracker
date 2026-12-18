@@ -295,9 +295,11 @@ def set_guest_account(owner_id: int, is_active: bool, guest_mode: str, new_passw
 _NTFY_TOPIC = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 
-def set_alert_settings(user_id: int, ntfy_topic: str, receive_all_alerts: bool = False) -> None:
+def set_alert_settings(user_id: int, ntfy_topic: str, receive_all_alerts: bool = False,
+                       urgent_breaks_dnd: bool = True) -> None:
     """The account's own Alerts (see CONTEXT.md: Alert; RHA-134): its ntfy topic (blank for none),
-    and for the Admin only, "receive every Alert"."""
+    for the Admin only, "receive every Alert", and "Let urgent Alerts break through Do Not
+    Disturb" (RHA-136)."""
     ntfy_topic = ntfy_topic.strip()
     if ntfy_topic and not _NTFY_TOPIC.fullmatch(ntfy_topic):
         raise ValueError("An ntfy topic is up to 64 letters, numbers, dashes or underscores.")
@@ -305,8 +307,9 @@ def set_alert_settings(user_id: int, ntfy_topic: str, receive_all_alerts: bool =
         row = conn.execute("SELECT role FROM user WHERE id = ?", (user_id,)).fetchone()
         if row is None or row["role"] == "guest":
             raise ValueError("A Guest Account gets no Alerts of its own.")
-        conn.execute("UPDATE user SET ntfy_topic = ?, receive_all_alerts = ? WHERE id = ?",
-                     (ntfy_topic or None, int(receive_all_alerts and row["role"] == "admin"), user_id))
+        conn.execute("UPDATE user SET ntfy_topic = ?, receive_all_alerts = ?, urgent_breaks_dnd = ? WHERE id = ?",
+                     (ntfy_topic or None, int(receive_all_alerts and row["role"] == "admin"), int(urgent_breaks_dnd),
+                      user_id))
 
 
 # ---- Assistant Key (see CONTEXT.md: Assistant Key; ADR 0069; RHA-139) ----------------------------

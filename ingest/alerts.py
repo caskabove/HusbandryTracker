@@ -44,13 +44,13 @@ def _debounce_minutes(conn) -> int:
     return row["alert_debounce_minutes"] if row else 10
 
 
-def alert_topics(conn, table: str, id_value: int) -> list[str]:
-    """Who an Alert about this Sensor or Plug goes to, as ntfy topics (see CONTEXT.md: Alert; ADR
-    0065; RHA-134):
+def alert_recipients(conn, table: str, id_value: int) -> list[dict]:
+    """Who an Alert about this Sensor or Plug goes to (see CONTEXT.md: Alert; ADR 0065; RHA-134):
     - an Enclosure's Sensor or Plug: the Enclosure's Owner (the Admin when it has none yet);
     - a Room's: the Admin and every keeper with an Enclosure in that Room;
     - plus the Admin when they've switched on "receive every Alert".
-    Only active Admin/Keeper accounts with a topic count; Guest Accounts get no Alerts of their own."""
+    Only active Admin/Keeper accounts with a topic count; Guest Accounts get no Alerts of their own.
+    Each is {"user_id", "topic", "role", "urgent_breaks_dnd"}, one per topic."""
     if table == "sensor_alert_state":
         row = conn.execute("SELECT enclosure_id, room_id FROM sensor WHERE id = ?", (id_value,)).fetchone()
         room_id = row["room_id"] if row else None
@@ -60,9 +60,7 @@ def alert_topics(conn, table: str, id_value: int) -> list[str]:
         room_id = row["room_id"] if row else None
         enclosure_ids = [r[0] for r in conn.execute(
             "SELECT enclosure_id FROM plug_enclosure WHERE plug_id = ?", (id_value,))]
-    admin = conn.execute(
-        "SELECT id FROM user WHERE role = 'admin' AND is_active = 1 ORDER BY id LIMIT 1").fetchone()
-    admin_id = admin["id"] if admin else None
+    admin_id = _admin_id(conn)
     if room_id:
         owners = {r[0] for r in conn.execute("SELECT owner_user_id FROM enclosure WHERE room_id = ?", (room_id,))}
         owners.add(admin_id)
@@ -74,15 +72,46 @@ def alert_topics(conn, table: str, id_value: int) -> list[str]:
         if not owners:
             owners.add(admin_id)  # e.g. a Plug in Unassigned with no Enclosure at all
     owners.discard(None)
-    topics: list[str] = []
-    for user in conn.execute(
-            "SELECT id, ntfy_topic, receive_all_alerts FROM user "
-            "WHERE is_active = 1 AND role IN ('admin', 'keeper') AND ntfy_topic IS NOT NULL AND ntfy_topic != '' "
-            "ORDER BY id"):
+    recipients: list[dict] = []
+    for user in _topic_users(conn):
         if (user["id"] in owners or (user["id"] == admin_id and user["receive_all_alerts"])) \
-                and user["ntfy_topic"] not in topics:
-            topics.append(user["ntfy_topic"])
-    return topics
+                and user["ntfy_topic"] not in (r["topic"] for r in recipients):
+            recipients.append(_recipient(user))
+    return recipients
+
+
+def alert_topics(conn, table: str, id_value: int) -> list[str]:
+    return [r["topic"] for r in alert_recipients(conn, table, id_value)]
+
+
+def _admin_id(conn) -> int | None:
+    admin = conn.execute("SELECT id FROM user WHERE role = 'admin' AND is_active = 1 ORDER BY id LIMIT 1").fetchone()
+    return admin["id"] if admin else None
+
+
+def _topic_users(conn) -> list:
+    return conn.execute(
+        "SELECT * FROM user WHERE is_active = 1 AND role IN ('admin', 'keeper') "
+        "AND ntfy_topic IS NOT NULL AND ntfy_topic != '' ORDER BY id").fetchall()
+
+
+def _recipient(user) -> dict:
+    return {"user_id": user["id"], "topic": user["ntfy_topic"], "role": user["role"],
+            "urgent_breaks_dnd": bool(user["urgent_breaks_dnd"])}
+
+
+def _priority(recipient: dict, urgent: bool) -> str:
+    """Urgent Alerts go at ntfy's urgent priority (5), unless that person switched off "Let urgent
+    Alerts break through Do Not Disturb"; every other Alert at high (see CONTEXT.md: Urgent Alert)."""
+    return "urgent" if urgent and recipient["urgent_breaks_dnd"] else "high"
+
+
+def _send_each(conn, recipients: list[dict], title: str, message: str, urgent: bool,
+               priority: str | None = None) -> None:
+    if not recipients:
+        _send_ntfy(conn, [], title, message, priority or "high")
+    for recipient in recipients:
+        _send_ntfy(conn, [recipient["topic"]], title, message, priority or _priority(recipient, urgent))
 
 
 def _send_ntfy(conn, topics: list[str], title: str, message: str, priority: str) -> None:
@@ -106,7 +135,7 @@ def _send_ntfy(conn, topics: list[str], title: str, message: str, priority: str)
 
 def _advance(conn, table: str, id_column: str, id_value: int, condition_kind: str, is_bad: bool,
              subject: str, alert_message: str, resolved_message: str,
-             already_debounced: bool = False) -> None:
+             already_debounced: bool = False, urgent: bool = False) -> None:
     """One evaluation tick of an (entity, condition) Alert's state machine — see CONTEXT.md: Alert.
 
     normal/resolved -> pending -> alerting -> resolved -> normal-equivalent (resolved behaves like
@@ -119,6 +148,10 @@ def _advance(conn, table: str, id_column: str, id_value: int, condition_kind: st
     caller has already measured "continuously bad for at least the debounce window" itself (e.g.
     Sensor/Plug Unreachable, computed straight from an observation's age) — that skips the pending
     wait so the duration isn't counted twice.
+
+    urgent: an Urgent Alert (see CONTEXT.md: Urgent Alert; ADR 0067): sent at urgent priority, then
+    repeated by repeat_urgent_alerts() until it resolves. An open ordinary Alert that becomes urgent
+    (a humidity Alert whose temperature then goes out too) is sent again as urgent.
     """
     row = conn.execute(
         f"SELECT state FROM {table} WHERE {id_column} = ? AND condition_kind = ?",
@@ -133,14 +166,30 @@ def _advance(conn, table: str, id_column: str, id_value: int, condition_kind: st
     else:
         state = row["state"]
 
-    def notify(title: str, message: str, priority: str) -> None:
-        # Kept for a Full Status Report's "Alerts in the Report Window" (RHA-135).
+    def record(event: str, message: str) -> None:
+        # Kept for a Full Status Report's "Alerts in the Report Window" (RHA-135) and for the
+        # wording of an Urgent Alert's repeats.
         conn.execute(
             "INSERT INTO alert_history (entity_kind, entity_id, condition_kind, event, subject, message) "
             "VALUES (?, ?, ?, ?, ?, ?)",
-            ("sensor" if table == "sensor_alert_state" else "plug", id_value, condition_kind,
-             "resolved" if title.startswith("Husbandry Tracker Resolved") else "fired", subject, message))
-        _send_ntfy(conn, alert_topics(conn, table, id_value), title, message, priority)
+            ("sensor" if table == "sensor_alert_state" else "plug", id_value, condition_kind, event, subject, message))
+
+    def fire(title_prefix: str = "Husbandry Tracker Alert") -> None:
+        record("fired", alert_message)
+        conn.execute(f"UPDATE {table} SET urgent = ?, repeats_sent = 0, escalated = 0, last_sent_at = datetime('now') "
+                     f"WHERE {id_column} = ? AND condition_kind = ?", (int(urgent), id_value, condition_kind))
+        _send_each(conn, alert_recipients(conn, table, id_value), f"{title_prefix}: {subject}", alert_message, urgent)
+
+    def resolve() -> None:
+        record("resolved", resolved_message)
+        current = conn.execute(f"SELECT escalated FROM {table} WHERE {id_column} = ? AND condition_kind = ?",
+                               (id_value, condition_kind)).fetchone()
+        recipients = alert_recipients(conn, table, id_value)
+        if current["escalated"]:
+            recipients += [r for r in _escalation_recipients(conn, recipients)]
+        conn.execute(f"UPDATE {table} SET urgent = 0, repeats_sent = 0, escalated = 0 "
+                     f"WHERE {id_column} = ? AND condition_kind = ?", (id_value, condition_kind))
+        _send_each(conn, recipients, f"Husbandry Tracker Resolved: {subject}", resolved_message, False, "default")
 
     def set_state(new_state: str) -> None:
         conn.execute(
@@ -154,7 +203,7 @@ def _advance(conn, table: str, id_column: str, id_value: int, condition_kind: st
             return
         if already_debounced:
             set_state("alerting")
-            notify(f"Husbandry Tracker Alert: {subject}", alert_message, "high")
+            fire()
         else:
             set_state("pending")
     elif state == "pending":
@@ -168,11 +217,14 @@ def _advance(conn, table: str, id_column: str, id_value: int, condition_kind: st
         ).fetchone()["m"]
         if minutes_in_state >= _debounce_minutes(conn):
             set_state("alerting")
-            notify(f"Husbandry Tracker Alert: {subject}", alert_message, "high")
+            fire()
     elif state == "alerting":
         if not is_bad:
             set_state("resolved")
-            notify(f"Husbandry Tracker Resolved: {subject}", resolved_message, "default")
+            resolve()
+        elif urgent and not conn.execute(f"SELECT urgent FROM {table} WHERE {id_column} = ? AND condition_kind = ?",
+                                         (id_value, condition_kind)).fetchone()["urgent"]:
+            fire("Husbandry Tracker Alert (now urgent)")
 
 
 def evaluate_sensor_out_of_range(sensor_id: int) -> None:
@@ -207,6 +259,7 @@ def evaluate_sensor_out_of_range(sensor_id: int) -> None:
             subject=f"{sensor['label']} out of range",
             alert_message=f"{sensor['label']}: " + "; ".join(bits),
             resolved_message=f"{sensor['label']} back within Target Range",
+            urgent=temp_status == Status.RED,  # a temperature out of range is urgent (ADR 0067)
         )
 
 
@@ -267,6 +320,7 @@ def evaluate_plug_unreachable(plug_id: int) -> None:
                           f"check power/WiFi/local_key",
             resolved_message=f"{plug['label']} is reporting again",
             already_debounced=True,
+            urgent=bool(plug["heat_source"]),  # a Heat Source failing is urgent (ADR 0067)
         )
 
 
@@ -308,4 +362,74 @@ def evaluate_plug_zero_power(plug_id: int) -> None:
             alert_message=f"{plug['label']} ({plug['purpose']}) is switched on but drawing "
                            f"{reading['watts']:.1f}W — bulb/element may have failed",
             resolved_message=f"{plug['label']} is drawing power again",
+            urgent=bool(plug["heat_source"]),
         )
+
+
+# ---- Urgent Alerts: repeat, then escalate (see CONTEXT.md: Urgent Alert; ADR 0067; RHA-136) -----
+
+REPEAT_EVERY_MINUTES = 10
+MAX_REPEATS = 3
+
+
+def _escalation_recipients(conn, recipients: list[dict]) -> list[dict]:
+    """The Admin, unless they already get this Alert."""
+    admin_id = _admin_id(conn)
+    if admin_id is None or admin_id in (r["user_id"] for r in recipients):
+        return []
+    return [_recipient(u) for u in _topic_users(conn) if u["id"] == admin_id]
+
+
+def repeat_urgent_alerts() -> None:
+    """Call every Ingest pass. An open Urgent Alert is sent again every REPEAT_EVERY_MINUTES, up to
+    MAX_REPEATS more times. If it's still open one interval after the last repeat, it also goes to
+    the Admin (unless the Admin already gets it). Resolving stops all of it (see _advance)."""
+    with get_connection() as conn:
+        for table, id_column, entity_kind, device in (("sensor_alert_state", "sensor_id", "sensor", "sensor"),
+                                                      ("plug_alert_state", "plug_id", "plug", "plug")):
+            rows = conn.execute(
+                f"SELECT * FROM {table} WHERE state = 'alerting' AND urgent = 1 AND escalated = 0 "
+                f"AND (last_sent_at IS NULL OR (julianday('now') - julianday(last_sent_at)) * 1440 >= ?) "
+                f"AND {id_column} IN (SELECT id FROM {device} WHERE tracking_mode = 'smart' AND auto_update_enabled = 1)",
+                (REPEAT_EVERY_MINUTES,)).fetchall()
+            for row in rows:
+                latest = conn.execute(
+                    "SELECT subject, message FROM alert_history WHERE entity_kind = ? AND entity_id = ? "
+                    "AND condition_kind = ? AND event = 'fired' ORDER BY id DESC LIMIT 1",
+                    (entity_kind, row[id_column], row["condition_kind"])).fetchone()
+                subject, message = (latest["subject"], latest["message"]) if latest else ("Urgent Alert", "Still unresolved")
+                recipients = alert_recipients(conn, table, row[id_column])
+                if row["repeats_sent"] < MAX_REPEATS:
+                    number = row["repeats_sent"] + 1
+                    _send_each(conn, recipients, f"Husbandry Tracker Alert (still not fixed, {number} of {MAX_REPEATS}): "
+                                                 f"{subject}", message, True)
+                    conn.execute(f"UPDATE {table} SET repeats_sent = ?, last_sent_at = datetime('now') WHERE id = ?",
+                                 (number, row["id"]))
+                else:
+                    admins = _escalation_recipients(conn, recipients)
+                    if admins:
+                        _send_each(conn, admins, f"Husbandry Tracker Alert (escalated to you): {subject}",
+                                   f"{message}. Still not fixed after {MAX_REPEATS} repeats to its keeper.", True)
+                    conn.execute(f"UPDATE {table} SET escalated = 1, last_sent_at = datetime('now') WHERE id = ?",
+                                 (row["id"],))
+
+
+def send_test_alert(topic: str) -> None:
+    """The Account page's Send test alert (RHA-136): always at urgent priority, so the phone shows
+    straight away how an Urgent Alert arrives (and on Android, where to let it through Do Not
+    Disturb). Unlike a real Alert, a failure is raised (ValueError) for the page to show."""
+    with get_connection() as conn:
+        row = conn.execute("SELECT ntfy_server_url FROM app_setting WHERE id = 1").fetchone()
+    server = row["ntfy_server_url"] if row else None
+    if not server:
+        raise ValueError("No ntfy server is set yet (App Admin, App Settings), so no alert can be sent.")
+    if not topic:
+        raise ValueError("Set up your phone alerts first.")
+    request = urllib.request.Request(
+        f"{server.rstrip('/')}/{topic}", method="POST",
+        data="This is how an Urgent Alert arrives. If your phone stayed silent, see the Account page.".encode("utf-8"),
+        headers={"Title": "Husbandry Tracker test alert", "Priority": "urgent", "Tags": "rotating_light"})
+    try:
+        urllib.request.urlopen(request, timeout=10)
+    except urllib.error.URLError as exc:
+        raise ValueError(f"Couldn't reach the ntfy server ({exc}).") from exc
