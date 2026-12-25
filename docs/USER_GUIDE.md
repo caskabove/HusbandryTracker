@@ -508,16 +508,19 @@ sheds, Enclosure Notes and Manual Sensor readings, including ones from earlier d
 Tracker never runs an AI of its own, and nothing is shared until you turn this on.
 
 - **Turning it on:** the Admin activates it once: Admin → Plugins → **Husbandry Assistant** →
-  **Activate**. Activating doesn't install anything by itself: each person who wants to use it then
-  connects their own AI Assistant from their own **Account** page (see below). The Admin can click
-  **Connect your AI Assistant** on the Plugin's page to go straight there.
+  **Activate**. That takes the Admin straight to **Connect Your AI Assistant** on their Account page.
+  Activating doesn't install anything by itself: each person connects their own AI Assistant from
+  their own **Account** page (see below). Keepers see a message about it on their Dashboard until they
+  connect or close it.
 - **Connecting your assistant:** on your **Account** page, open **Connect Your AI Assistant**.
   The easy way is **Install on this computer**: click **Install** next to Claude Code or Claude
   Desktop. Husbandry Tracker puts the Husbandry Assistant into that AI Assistant on the computer
-  running Husbandry Tracker, with a new key you never need to see. Quit Claude Desktop completely
-  (from the system tray too) before you click its **Install**, then open it again. For Claude Code,
-  start a new session. Then just ask, in plain words: "Using Husbandry Tracker, what's overdue?"
-  There's no command to learn. The panel shows what's installed and as whom; **Remove from this
+  running Husbandry Tracker, with a new key you never need to see. For Claude Desktop, then click
+  **Restart Claude Desktop for me** (it interrupts anything Claude is doing there), or restart it
+  yourself: right-click the Claude icon by the clock, choose **Quit**, and open Claude again. Closing
+  the window isn't enough. For Claude Code, start a new session. Then just ask, in plain words: "Using Husbandry Tracker, what's overdue?"
+  There's no command to learn. The panel shows whether each one is only **Connected** or really
+  **Working**, with when it was last used (this can take a few minutes to update). **Remove from this
   computer** takes it out again.
   - **Claude Code shortcut:** you can also type `/husbandry-assistant what's overdue?`. The command
     comes from the skill, so it doesn't work in Claude Desktop unless you add the skill there.

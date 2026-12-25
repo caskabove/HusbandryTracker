@@ -40,11 +40,11 @@ def _atomic_write_json(path: Path, data) -> None:
 
 
 def write_event(plugin: str, external_id: str, kind: str, payload: dict, observed_at: str | None = None,
-                assistant_key_hash: str | None = None) -> None:
+                assistant_key_hash: str | None = None, assistant_app: str | None = None) -> None:
     """Drops one Plugin Event JSON file into data/inbox/<kind>/ — see CONTEXT.md: Plugin Event,
     Inbox; schemas/plugin_event.schema.json. observed_at defaults to now; pass it explicitly when
     the observation happened slightly before the write (rare for these two Plugins).
-    assistant_key_hash: the Husbandry Assistant's own events only (ADR 0069)."""
+    assistant_key_hash, assistant_app: the Husbandry Assistant's own events only (ADR 0069, 0070)."""
     event = {
         "schema_version": 1,
         "plugin": plugin,
@@ -55,6 +55,8 @@ def write_event(plugin: str, external_id: str, kind: str, payload: dict, observe
     }
     if assistant_key_hash is not None:
         event["assistant_key_hash"] = assistant_key_hash
+    if assistant_app is not None:
+        event["assistant_app"] = assistant_app
     safe_id = _UNSAFE_FILENAME_CHARS.sub("_", external_id)
     filename = f"{plugin}__{safe_id}__{time.time_ns()}_{os.urandom(3).hex()}.json"
     _atomic_write_json(INBOX_DIR / kind / filename, event)

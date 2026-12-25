@@ -394,6 +394,16 @@
 
     <main class="dashboard-main">
         {% if error %}<p class="error-banner">{{ error }}</p>{% endif %}
+        {# Once per keeper, until they connect or close it (ADR 0070). #}
+        {% if assistant_intro %}
+        <div class="notice-banner assistant-intro">
+            <span>You can now connect Claude to Husbandry Tracker and log care just by telling it what you did.</span>
+            <a href="/account#assistant" class="button-link">Connect Claude</a>
+            <form method="post" action="/account/assistant/dismiss-intro" class="inline-form">
+                <button type="submit">No thanks</button>
+            </form>
+        </div>
+        {% endif %}
 
         {% for room in rooms %}
         {# Always starts expanded on load, even if this viewer previously collapsed it by hand

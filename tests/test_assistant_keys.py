@@ -223,6 +223,25 @@ def test_reading_alone_updates_last_used_at_most_every_ten_minutes(home, monkeyp
     assert authq.get_assistant_key_info(home["bob"])["last_used_at"] is not None
 
 
+def test_each_app_gets_its_own_last_used_until_the_key_changes(home, monkeypatch, json_dirs):
+    _connect_as(monkeypatch, home["bob"])
+    monkeypatch.setenv(assistant_keys.APP_ENV_VAR, "claude_code")
+    core.log_care_event(home["bob_tank"], "watering", confirmed=True)
+    _drain_inbox(_load_validator())
+    assert set(authq.get_assistant_key_info(home["bob"])["used_by_app"]) == {"claude_code"}
+    authq.generate_assistant_key(home["bob"])
+    assert authq.get_assistant_key_info(home["bob"])["used_by_app"] == {}
+
+
+def test_an_unknown_or_missing_app_label_still_counts_as_use(home, monkeypatch, json_dirs):
+    _connect_as(monkeypatch, home["bob"])
+    monkeypatch.setenv(assistant_keys.APP_ENV_VAR, "something-else")
+    core.log_care_event(home["bob_tank"], "watering", confirmed=True)
+    _drain_inbox(_load_validator())
+    info = authq.get_assistant_key_info(home["bob"])
+    assert info["last_used_at"] is not None and info["used_by_app"] == {}
+
+
 # ---- Shown as "via AI Assistant" ----------------------------------------------------------------
 
 def test_the_label_says_via_ai_assistant_even_on_the_owners_own_record(home):
@@ -287,10 +306,11 @@ def test_a_guest_gets_no_panel_and_cannot_make_a_key(home):
 def test_the_setups_carry_the_key_and_the_server_command(home):
     claude_desktop, claude_code = assistant_connect.vendors("ht_example")
     config = json.loads(claude_desktop["setup"])["mcpServers"]["husbandry-tracker"]
-    assert config["env"] == {assistant_keys.ENV_VAR: "ht_example"}
+    assert config["env"] == {assistant_keys.ENV_VAR: "ht_example", assistant_keys.APP_ENV_VAR: "claude_desktop"}
     assert [config["command"], *config["args"]] == assistant_connect.server_command()
     assert claude_code["setup"].startswith("claude mcp add husbandry-tracker --scope user -e "
-                                           f"{assistant_keys.ENV_VAR}=ht_example -- ")
+                                           f"{assistant_keys.ENV_VAR}=ht_example "
+                                           f"-e {assistant_keys.APP_ENV_VAR}=claude_code -- ")
 
 
 def test_the_skill_bundle_is_one_husbandry_assistant_folder(home):

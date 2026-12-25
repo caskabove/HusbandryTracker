@@ -315,14 +315,17 @@ def set_alert_settings(user_id: int, ntfy_topic: str, receive_all_alerts: bool =
 # ---- Assistant Key (see CONTEXT.md: Assistant Key; ADR 0069; RHA-139) ----------------------------
 
 def get_assistant_key_info(user_id: int) -> dict:
-    """{"has_key", "created_at", "last_used_at"}: never the key, which isn't stored."""
+    """{"has_key", "created_at", "last_used_at", "used_by_app"}: never the key, which isn't stored.
+    used_by_app is {app: last used} for each AI Assistant that has used this key (ADR 0070)."""
     with get_connection() as conn:
         row = conn.execute("SELECT assistant_key_hash, assistant_key_created_at, assistant_key_last_used_at "
                            "FROM user WHERE id = ?", (user_id,)).fetchone()
+        used = {r["app"]: r["last_used_at"] for r in conn.execute(
+            "SELECT app, last_used_at FROM assistant_app_use WHERE user_id = ?", (user_id,))}
     if row is None:
-        return {"has_key": False, "created_at": None, "last_used_at": None}
+        return {"has_key": False, "created_at": None, "last_used_at": None, "used_by_app": {}}
     return {"has_key": row["assistant_key_hash"] is not None, "created_at": row["assistant_key_created_at"],
-            "last_used_at": row["assistant_key_last_used_at"]}
+            "last_used_at": row["assistant_key_last_used_at"], "used_by_app": used}
 
 
 def generate_assistant_key(user_id: int) -> str:
@@ -342,6 +345,8 @@ def generate_assistant_key(user_id: int) -> str:
         conn.execute("UPDATE user SET assistant_key_hash = ?, assistant_key_created_at = ?, "
                      "assistant_key_last_used_at = NULL WHERE id = ?",
                      (hash_key(key), datetime.now().strftime("%Y-%m-%d %H:%M:%S"), user_id))
+        # No AI Assistant has used the new key yet: each has to restart to pick it up.
+        conn.execute("DELETE FROM assistant_app_use WHERE user_id = ?", (user_id,))
     return key
 
 
@@ -360,14 +365,33 @@ def assistant_key_owners() -> dict[str, str]:
     return {row["assistant_key_hash"]: row["username"] for row in rows}
 
 
-def restore_assistant_key(user_id: int, key_hash: str | None, created_at: str | None) -> None:
-    """Put back the key a failed Install replaced, so the old key works again."""
+def restore_assistant_key(user_id: int, key_hash: str | None, info: dict) -> None:
+    """Put back the key a failed Install replaced, so the old key works again. `info` is
+    get_assistant_key_info() from before."""
     with get_connection() as conn:
-        conn.execute("UPDATE user SET assistant_key_hash = ?, assistant_key_created_at = ? WHERE id = ?",
-                     (key_hash, created_at, user_id))
+        conn.execute("UPDATE user SET assistant_key_hash = ?, assistant_key_created_at = ?, "
+                     "assistant_key_last_used_at = ? WHERE id = ?",
+                     (key_hash, info["created_at"], info["last_used_at"], user_id))
+        conn.executemany("INSERT OR REPLACE INTO assistant_app_use (user_id, app, last_used_at) VALUES (?, ?, ?)",
+                         [(user_id, app, at) for app, at in info["used_by_app"].items()])
+
+
+def show_assistant_intro(user_id: int) -> bool:
+    """Whether the Dashboard tells this keeper they can connect Claude: until they make a key or
+    close the message."""
+    with get_connection() as conn:
+        row = conn.execute("SELECT 1 FROM user WHERE id = ? AND role = 'keeper' AND assistant_key_hash IS NULL "
+                           "AND assistant_intro_dismissed = 0", (user_id,)).fetchone()
+    return row is not None
+
+
+def dismiss_assistant_intro(user_id: int) -> None:
+    with get_connection() as conn:
+        conn.execute("UPDATE user SET assistant_intro_dismissed = 1 WHERE id = ?", (user_id,))
 
 
 def remove_assistant_key(user_id: int) -> None:
     with get_connection() as conn:
         conn.execute("UPDATE user SET assistant_key_hash = NULL, assistant_key_created_at = NULL, "
                      "assistant_key_last_used_at = NULL WHERE id = ?", (user_id,))
+        conn.execute("DELETE FROM assistant_app_use WHERE user_id = ?", (user_id,))
