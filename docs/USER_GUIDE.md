@@ -508,8 +508,9 @@ sheds, Enclosure Notes and Manual Sensor readings, including ones from earlier d
 Tracker never runs an AI of its own, and nothing is shared until you turn this on.
 
 - **Turning it on:** the Admin activates it once: Admin → Plugins → **Husbandry Assistant** →
-  **Activate**. Then each person who wants to use it connects their own AI Assistant from their
-  own **Account** page (see below).
+  **Activate**. Activating doesn't install anything by itself: each person who wants to use it then
+  connects their own AI Assistant from their own **Account** page (see below). The Admin can click
+  **Connect your AI Assistant** on the Plugin's page to go straight there.
 - **Connecting your assistant:** on your **Account** page, open **Connect Your AI Assistant**.
   The easy way is **Install on this computer**: click **Install** next to Claude Code or Claude
   Desktop. Husbandry Tracker puts the Husbandry Assistant into that AI Assistant on the computer

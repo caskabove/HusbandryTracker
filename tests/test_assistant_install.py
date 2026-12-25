@@ -175,3 +175,14 @@ def test_a_guest_cant_install(accounts, fake_claude_code):
         client.post("/login", data={"username": guest["username"], "password": "sitter-password", "next": ""})
         client.post("/account/assistant/install", data={"target": "claude_code"})
     assert fake_claude_code == []
+
+
+def test_activating_points_to_the_install_step(accounts):
+    write_active_plugins([])
+    alice = _client("alice")
+    button = 'href="/account#assistant" class="button-link"'
+    assert button not in alice.get("/admin/plugins/husbandry_assistant").text
+    page = alice.post("/admin/plugins/husbandry_assistant/activate", follow_redirects=True).text
+    assert "click Connect your AI Assistant below" in page
+    assert button in page
+    assert 'id="assistant"' in alice.get("/account").text
