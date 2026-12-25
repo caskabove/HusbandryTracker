@@ -49,6 +49,11 @@
                 </div>
             </div>
             <p>{{ plugin.description }}</p>
+            {# Activating installs nothing; each person connects from their own Account page (ADR 0070). #}
+            {% if plugin.name == "husbandry_assistant" and plugin.active %}
+            <p><a href="/account#assistant" class="button-link">Connect your AI Assistant</a></p>
+            <p class="empty">Opens your Account page, where you install it. Each keeper does this from their own Account page.</p>
+            {% endif %}
             {% if plugin.valid %}
             <p class="empty">
                 {% if plugin.kind == "skill" and plugin.active %}

@@ -302,7 +302,11 @@ def admin_activate_plugin(name: str):
         return RedirectResponse(url=_plugin_page_url(name, error=str(exc)), status_code=303)
     # A real action took place (a Skill's AI Assistant connection becomes available; a device
     # Plugin's Sensors/Plugs start being allowed to update again) — see ADR 0052, this gets a notice.
-    if plugin.kind == "skill":
+    if name == "husbandry_assistant":
+        # Activating installs nothing (ADR 0070), so say so and point at the page's connect button.
+        notice = (f"{plugin.display_name} activated. This doesn't install it in your AI Assistant. "
+                  "If you haven't done that yet, click Connect your AI Assistant below.")
+    elif plugin.kind == "skill":
         notice = f"{plugin.display_name} activated — connect your AI Assistant to start using it."
     else:
         notice = f"{plugin.display_name} activated — its Sensors/Plugs will resume background updates, and Refresh/Plug commands are allowed again."
