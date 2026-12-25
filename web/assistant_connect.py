@@ -25,6 +25,12 @@ from assistant_keys import ENV_VAR
 SERVER_NAME = "husbandry-tracker"
 SKILL_DIR = APP_ROOT / "plugins" / "husbandry_assistant" / "skill"
 SKILL_FOLDER_NAME = "husbandry-assistant"
+# Claude Desktop keeps uploaded skills in the person's Claude account, so this is always by hand.
+DESKTOP_SKILL_STEPS = (
+    "Download the skill bundle below. In Claude Desktop, open Settings, then Capabilities, and turn on "
+    "code execution (it may be called \"Create and edit files\"). Then open Customize, then Skills, click "
+    "+, then Create skill, then Upload a skill, and choose the zip. If you see Plugins instead of "
+    "Customize, open it and choose Add, then Upload plugin.")
 # The installed build's MCP server (packaging/husbandrytracker.spec).
 FROZEN_SERVER_EXE = "HusbandryTrackerAssistant.exe"
 
@@ -46,8 +52,7 @@ def _claude_desktop(key: str) -> dict:
         "key": "claude_desktop",
         "label": "Claude Desktop",
         "steps": [
-            "Download the skill bundle below. In Claude Desktop, open Settings, then Capabilities, and "
-            "upload it under Skills.",
+            DESKTOP_SKILL_STEPS,
             "In Claude Desktop, open Settings, then Developer, then Edit Config. Paste the setup below "
             "into claude_desktop_config.json. If the file already has an \"mcpServers\" section, add "
             f"just the \"{SERVER_NAME}\" entry inside it.",

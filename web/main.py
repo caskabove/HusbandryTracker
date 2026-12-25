@@ -202,6 +202,7 @@ def _account_response(request: Request, notice: str | None = None, error: str | 
                      "vendor_labels": assistant_connect.vendor_labels(),
                      "vendors": assistant_connect.vendors(new_assistant_key) if new_assistant_key else None,
                      "new_key": new_assistant_key,
+                     "desktop_skill_steps": assistant_connect.DESKTOP_SKILL_STEPS,
                      # Install on this computer (ADR 0070): what's there now, and whose it is.
                      "install": assistant_install.status(auth_q.assistant_key_owners(),
                                                          auth_q.get_assistant_key_hash(user["id"])),

@@ -159,8 +159,9 @@
                             {% elif row.connection == "other" %}connected as <strong>{{ row.owner }}</strong>
                             {% elif row.connection == "stale" %}has an old key that no longer works
                             {% else %}not installed{% endif %}.
-                        {% if row.key == "claude_desktop" %}<br><span class="help-text">Its skill is added by hand: download
-                            the bundle below, then in Claude Desktop open Settings, Capabilities and upload it under Skills.</span>{% endif %}
+                        {% if row.key == "claude_desktop" %}<br><span class="help-text">Quit Claude Desktop
+                            completely before you click Install. Its skill is added by hand, even if Claude Code already
+                            has it. {{ assistant.desktop_skill_steps }}</span>{% endif %}
                         {% endif %}
                     </td>
                     <td>

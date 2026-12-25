@@ -516,8 +516,16 @@ Tracker never runs an AI of its own, and nothing is shared until you turn this o
   Desktop. Husbandry Tracker puts the Husbandry Assistant into that AI Assistant on the computer
   running Husbandry Tracker, with a new key you never need to see. For Claude Code that's
   everything; start a new session and type `/husbandry-assistant what's overdue?`. For Claude
-  Desktop, also download the **skill bundle** and upload it in Claude Desktop under Settings →
-  Capabilities → Skills, then quit Claude Desktop completely and open it again. The panel shows
+  Desktop, quit it completely (from the system tray too) before you click **Install**, then open it
+  again and add the skill by hand. Claude Desktop doesn't use Claude Code's skills folder, so do this
+  even if Claude Code already has the skill:
+  1. Download the **skill bundle** from the Account page.
+  2. In Claude Desktop, open Settings → Capabilities and turn on code execution (it may be called
+     "Create and edit files").
+  3. Open Customize → Skills, click **+** → **Create skill** → **Upload a skill**, and choose the zip.
+     If you see **Plugins** instead of Customize, open it and choose **Add** → **Upload plugin**.
+
+  The panel shows
   what's installed and as whom; **Remove from this computer** takes it out again.
   - **By hand instead:** click **Make an Assistant Key** to get each AI Assistant's setup to
     paste, with your key in it, plus short steps. Copy it straight away: the key is shown only

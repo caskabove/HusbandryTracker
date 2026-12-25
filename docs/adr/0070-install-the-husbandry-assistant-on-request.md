@@ -18,10 +18,13 @@ Connect Your AI Assistant panel gets an **Install** button for each AI Assistant
     `claude mcp add` / `remove` rather than by editing its state file.
   - **Claude Desktop:** the `husbandry-tracker` entry in `claude_desktop_config.json`. Every other
     entry is kept, a timestamped backup is saved first, and a file that isn't valid JSON is left
-    alone with an error. The Store build's file is under its package folder
-    (`Packages\Claude_*\LocalCache\Roaming\Claude`); the classic install's is
-    `%APPDATA%\Claude`. That file location is from how Store apps redirect AppData, not from
-    Anthropic's docs, so it needs checking against a real Store install before release.
+    alone with an error. Newer versions keep the file in `%LOCALAPPDATA%\Claude-Data\claude_*`, so
+    that folder wins whenever it exists. Older ones keep it under the Store package folder
+    (`Packages\Claude_*\LocalCache\Roaming\Claude`) or, for the classic install, `%APPDATA%\Claude`.
+    *Amended 2026-12-25:* the `Claude-Data` location was found on a real Store install (20.3155.1.0),
+    where Install had been writing to the package folder, which Claude Desktop no longer read, and the
+    panel still said "installed". None of these locations are from Anthropic's docs, so a future
+    version can move the file again.
   - Claude Desktop keeps uploaded skills in the person's Claude account, not on disk, so its skill
     upload stays a manual step, and the panel says so.
 - **The computer running Husbandry Tracker.** The MCP server reads this install's Registry, so it
