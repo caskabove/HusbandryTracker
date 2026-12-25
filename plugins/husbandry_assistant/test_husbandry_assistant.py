@@ -116,7 +116,9 @@ def test_care_status_is_recomputed_against_now(world) -> None:
                           (world["enclosure_id"], _days_ago(2) + ":00"))
     world["conn"].commit()
     _export_husbandry_assistant_registry()
-    later = datetime.now() + timedelta(days=5)  # the app stopped exporting; status must still move on
+    # The app stopped exporting; status must still move on. 15:00 is after the 14:00 watering, so it's
+    # 7 whole days whatever time the test runs.
+    later = datetime.now().replace(hour=15, minute=0) + timedelta(days=5)
     care = core.care_status(world["enclosure_id"], now=later)[0]["care"]["watering"]
     assert care["days_since_last"] == 7
     assert care["status"] == "red"
