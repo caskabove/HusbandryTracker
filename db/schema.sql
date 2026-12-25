@@ -93,6 +93,8 @@ CREATE TABLE IF NOT EXISTS user (
     assistant_key_hash         TEXT UNIQUE,
     assistant_key_created_at   TEXT,
     assistant_key_last_used_at TEXT,
+    -- The keeper closed the Dashboard's "you can now connect Claude" message (ADR 0070).
+    assistant_intro_dismissed  INTEGER NOT NULL DEFAULT 0,
     -- Status Reports (see CONTEXT.md: Status Report, Report Window; ADR 0066; RHA-135). Admin and
     -- Keepers only. report_recipients: email addresses, one per line. report_window_start: where
     -- the next report's Report Window starts (the end of the last delivered one); NULL = the last
@@ -109,6 +111,15 @@ CREATE TABLE IF NOT EXISTS user (
     report_retry_first_at      TEXT,
     report_retry_next_at       TEXT,
     CHECK ((role = 'guest') = (guest_of_user_id IS NOT NULL))
+);
+
+-- When each AI Assistant (assistant_keys.py's APPS) last used the account's Assistant Key, so the
+-- Account page can say which one is really working. Cleared with the key. See ADR 0070.
+CREATE TABLE IF NOT EXISTS assistant_app_use (
+    user_id       INTEGER NOT NULL REFERENCES user(id) ON DELETE CASCADE,
+    app           TEXT NOT NULL,
+    last_used_at  TEXT NOT NULL,
+    PRIMARY KEY (user_id, app)
 );
 
 -- A logged-in session, keyed by the random token stored (HttpOnly, SameSite=Lax) in the browser's

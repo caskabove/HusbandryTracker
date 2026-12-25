@@ -497,10 +497,14 @@ def _assistant_account(event: dict) -> dict:
     return user
 
 
-def _touch_assistant_key(user_id: int) -> None:
+def _touch_assistant_key(user_id: int, app: str | None) -> None:
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     with get_connection() as conn:
-        conn.execute("UPDATE user SET assistant_key_last_used_at = ? WHERE id = ?",
-                     (datetime.now().strftime("%Y-%m-%d %H:%M:%S"), user_id))
+        conn.execute("UPDATE user SET assistant_key_last_used_at = ? WHERE id = ?", (now, user_id))
+        if app is not None:  # which AI Assistant it was (ADR 0070)
+            conn.execute("INSERT INTO assistant_app_use (user_id, app, last_used_at) VALUES (?, ?, ?) "
+                         "ON CONFLICT (user_id, app) DO UPDATE SET last_used_at = excluded.last_used_at",
+                         (user_id, app, now))
 
 
 def _apply_event(event: dict) -> None:
@@ -524,7 +528,7 @@ def _apply_event(event: dict) -> None:
         finally:
             ownership.reset_logged_via(via)
             ownership.reset_viewer(viewer)
-    _touch_assistant_key(user["id"])
+    _touch_assistant_key(user["id"], event.get("assistant_app"))
 
 
 def _apply_plugin_event(event: dict) -> None:

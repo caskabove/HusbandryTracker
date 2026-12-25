@@ -43,6 +43,26 @@ Connect Your AI Assistant panel gets an **Install** button for each AI Assistant
   key (with the box ticked) or Remove from this computer takes out only connections holding that
   account's key.
 
+**Guided setup** (amended 2026-12-25). Setup is Activate, Install, restart, ask one question, and the
+app helps with each step:
+
+- **Activate leads to the connect panel**, and keepers get a Dashboard message until they connect or
+  close it. Activating still installs nothing, for the reason above.
+- **Restart Claude Desktop for me.** Claude Desktop reads its connections only at start, and closing
+  its window leaves it in the system tray. The button (`web/claude_desktop_app.py`) asks it to exit
+  through Windows' Restart Manager, the way installers do, and never kills it. It puts our entry back
+  if Claude Desktop dropped it, then opens it again. It works only from the computer it's on, only for
+  a connection holding your key, and after a confirmation. Checked against the Store build; the
+  classic build's path is untested.
+- **Connected isn't working.** Each connection carries a label for its app
+  (`HUSBANDRY_TRACKER_ASSISTANT_APP`) beside the shared key, and Ingest keeps a last-used time for
+  each (`assistant_app_use`). The panel says "Working" only once that app has used the current key. A
+  new key clears the times, since each app has to restart to pick it up. The label is only for this
+  display: it grants nothing.
+
 **Considered Options**: install on activation (wrong key, writes for people who never asked);
 keep it manual and only reword the steps (the failures were in the steps themselves); edit Claude
-Code's `~/.claude.json` directly (it's Claude Code's live state file, so its own command is safer).
+Code's `~/.claude.json` directly (it's Claude Code's live state file, so its own command is safer);
+a separate key for each app (tells them apart too, but changes how keys are made, replaced and
+removed everywhere); installing on activation, asked again for ease (same answer:
+keepers' entries would be logged as the Admin's).

@@ -81,4 +81,10 @@ def _no_real_ai_assistants(tmp_path_factory: pytest.TempPathFactory, monkeypatch
     monkeypatch.setenv("LOCALAPPDATA", str(fake_home / "AppData" / "Local"))
     import web.assistant_install as assistant_install
     monkeypatch.setattr(assistant_install.shutil, "which", lambda name, *a, **k: None)
+    # Nor may any test see, close or open the real Claude Desktop.
+    monkeypatch.setattr(assistant_install.claude_desktop_app, "_claude_processes", lambda: [])
+
+    def no_launch(exe: str) -> None:
+        raise AssertionError("a test tried to open the real Claude Desktop")
+    monkeypatch.setattr(assistant_install.claude_desktop_app, "open_again", no_launch)
     return fake_home

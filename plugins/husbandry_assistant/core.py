@@ -136,13 +136,20 @@ SEEN_EVERY = timedelta(minutes=10)
 _last_seen: dict[str, datetime] = {}
 
 
+def _app() -> str | None:
+    """Which AI Assistant this connection is in (ADR 0070); None if its setup is from before that."""
+    app = os.environ.get(assistant_keys.APP_ENV_VAR, "").strip()
+    return app if app in assistant_keys.APPS else None
+
+
 def _mark_seen(key_hash: str) -> None:
     now = datetime.now()
     if key_hash in _last_seen and now - _last_seen[key_hash] < SEEN_EVERY:
         return
     _last_seen[key_hash] = now
     try:
-        common.write_event(PLUGIN, "assistant", "assistant_seen", {}, assistant_key_hash=key_hash)
+        common.write_event(PLUGIN, "assistant", "assistant_seen", {}, assistant_key_hash=key_hash,
+                           assistant_app=_app())
     except OSError:
         pass  # "last used" is a nicety; never fail a question over it
 
@@ -158,7 +165,7 @@ def load_snapshot() -> dict:
 
 def _write(snap: dict, external_id: str, kind: str, payload: dict) -> None:
     """Every event carries the key's hash, so Ingest can check it again (ADR 0069)."""
-    common.write_event(PLUGIN, external_id, kind, payload, assistant_key_hash=snap["_key_hash"])
+    common.write_event(PLUGIN, external_id, kind, payload, assistant_key_hash=snap["_key_hash"], assistant_app=_app())
 
 
 def _require_admin(snap: dict) -> None:

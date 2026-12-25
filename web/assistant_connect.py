@@ -20,7 +20,7 @@ import zipfile
 from pathlib import Path
 
 from app_paths import APP_ROOT
-from assistant_keys import ENV_VAR
+from assistant_keys import APP_ENV_VAR, CLAUDE_CODE, CLAUDE_DESKTOP, ENV_VAR
 
 SERVER_NAME = "husbandry-tracker"
 SKILL_DIR = APP_ROOT / "plugins" / "husbandry_assistant" / "skill"
@@ -52,7 +52,8 @@ def server_command() -> list[str]:
 
 def _claude_desktop(key: str) -> dict:
     command = server_command()
-    config = {"mcpServers": {SERVER_NAME: {"command": command[0], "args": command[1:], "env": {ENV_VAR: key}}}}
+    config = {"mcpServers": {SERVER_NAME: {"command": command[0], "args": command[1:], 
+                                            "env": {ENV_VAR: key, APP_ENV_VAR: CLAUDE_DESKTOP}}}}
     return {
         "key": "claude_desktop",
         "label": "Claude Desktop",
@@ -71,7 +72,8 @@ def _claude_desktop(key: str) -> dict:
 
 def _claude_code(key: str) -> dict:
     command = server_command()
-    line = (f"claude mcp add {SERVER_NAME} --scope user -e {ENV_VAR}={key} -- "
+    line = (f"claude mcp add {SERVER_NAME} --scope user -e {ENV_VAR}={key} "
+            f"-e {APP_ENV_VAR}={CLAUDE_CODE} -- "
             + subprocess.list2cmdline(command))
     return {
         "key": "claude_code",

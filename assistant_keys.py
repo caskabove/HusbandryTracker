@@ -13,6 +13,11 @@ import secrets
 KEY_PREFIX = "ht_"
 # The environment variable the AI Assistant's MCP connection settings put the key in.
 ENV_VAR = "HUSBANDRY_TRACKER_ASSISTANT_KEY"
+# Which AI Assistant the connection is in, set beside the key, so "last used" is known for each.
+APP_ENV_VAR = "HUSBANDRY_TRACKER_ASSISTANT_APP"
+CLAUDE_CODE = "claude_code"
+CLAUDE_DESKTOP = "claude_desktop"
+APPS = (CLAUDE_CODE, CLAUDE_DESKTOP)
 # Roles that may hold a key: a Guest Account never does (ADR 0065).
 KEY_ROLES = ("admin", "keeper")
 

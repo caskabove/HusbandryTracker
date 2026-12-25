@@ -36,6 +36,10 @@
       "description": "Husbandry Assistant events only: the SHA-256 hash of the Assistant Key the AI Assistant connected with (never the key). Ingest applies the event only if it still belongs to an active Admin or Keeper allowed to change that record. See CONTEXT.md: Assistant Key; ADR 0069.",
       "type": "string",
       "pattern": "^[0-9a-f]{64}$"
+    },
+    "assistant_app": {
+      "description": "Husbandry Assistant events only: which AI Assistant the connection is in, for its own last-used time. Missing for a connection made before this was tracked. See ADR 0070.",
+      "enum": ["claude_code", "claude_desktop"]
     }
   },
   "allOf": [

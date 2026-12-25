@@ -21,14 +21,14 @@ import os
 import shutil
 import subprocess
 import time
+from datetime import date, datetime
 from pathlib import Path
 
-from assistant_keys import ENV_VAR, hash_key
+from assistant_keys import APP_ENV_VAR, APPS, CLAUDE_CODE, CLAUDE_DESKTOP, ENV_VAR, hash_key
+from web import claude_desktop_app
 from web.assistant_connect import SERVER_NAME, SKILL_DIR, SKILL_FOLDER_NAME, server_command
 
-CLAUDE_CODE = "claude_code"
-CLAUDE_DESKTOP = "claude_desktop"
-TARGETS = (CLAUDE_CODE, CLAUDE_DESKTOP)
+TARGETS = APPS
 LABELS = {CLAUDE_CODE: "Claude Code", CLAUDE_DESKTOP: "Claude Desktop"}
 CLI_TIMEOUT_SECONDS = 60
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -159,10 +159,10 @@ def _key_in(entry: dict | None) -> str | None:
     return env.get(ENV_VAR) if isinstance(env, dict) else None
 
 
-def connection_key_hashes() -> dict[str, str | None]:
-    """For each target, the hash of the Assistant Key its husbandry-tracker connection holds (None
-    if it has none). A target that isn't installed, or whose file can't be read, is left out."""
-    found: dict[str, str | None] = {}
+def _connections() -> dict[str, dict]:
+    """Each target's husbandry-tracker connection. A target that has none, isn't installed, or whose
+    file can't be read, is left out."""
+    found: dict[str, dict] = {}
     try:
         state = _read_json(claude_code_state_file())
     except InstallError:
@@ -170,8 +170,7 @@ def connection_key_hashes() -> dict[str, str | None]:
     if claude_cli() and state is not None:
         entry = (state.get("mcpServers") or {}).get(SERVER_NAME)
         if entry is not None:
-            key = _key_in(entry)
-            found[CLAUDE_CODE] = hash_key(key) if key else None
+            found[CLAUDE_CODE] = entry
     path = claude_desktop_config_file()
     if path is not None:
         try:
@@ -180,23 +179,47 @@ def connection_key_hashes() -> dict[str, str | None]:
             config = {}
         entry = (config.get("mcpServers") or {}).get(SERVER_NAME)
         if entry is not None:
-            key = _key_in(entry)
-            found[CLAUDE_DESKTOP] = hash_key(key) if key else None
+            found[CLAUDE_DESKTOP] = entry
     return found
 
 
-def status(account_names_by_hash: dict[str, str], own_hash: str | None) -> list[dict]:
-    """What the Account page shows for each AI Assistant on this computer."""
-    hashes = connection_key_hashes()
+def connection_key_hashes() -> dict[str, str | None]:
+    """For each target with a connection, the hash of the Assistant Key it holds (None if none)."""
+    keys = {target: _key_in(entry) for target, entry in _connections().items()}
+    return {target: hash_key(key) if key else None for target, key in keys.items()}
+
+
+def _is_labelled(entry) -> bool:
+    env = entry.get("env") if isinstance(entry, dict) else None
+    return isinstance(env, dict) and env.get(APP_ENV_VAR) in APPS
+
+
+def _friendly_time(stamp: str) -> str:
+    at, today = datetime.strptime(stamp, "%Y-%m-%d %H:%M:%S"), date.today()
+    clock = at.strftime("%I:%M %p").lstrip("0")
+    if at.date() == today:
+        return f"today at {clock}"
+    return f"yesterday at {clock}" if (today - at.date()).days == 1 else f"{at:%Y-%m-%d} at {clock}"
+
+
+def status(account_names_by_hash: dict[str, str], own_hash: str | None,
+           used_by_app: dict[str, str] | None = None) -> list[dict]:
+    """What the Account page shows for each AI Assistant on this computer. "last_used" is set only
+    once that AI Assistant has really used the key: installed isn't the same as working."""
+    connections, hashes = _connections(), connection_key_hashes()
     rows = []
     for target in TARGETS:
         available = bool(claude_cli()) if target == CLAUDE_CODE else claude_desktop_config_file() is not None
         row = {"key": target, "label": LABELS[target], "available": available,
-               "skill": skill_status() if target == CLAUDE_CODE else None, "connection": "missing", "owner": None}
+               "skill": skill_status() if target == CLAUDE_CODE else None, "connection": "missing", "owner": None,
+               "tracked": _is_labelled(connections.get(target)), "last_used": None,
+               "running": target == CLAUDE_DESKTOP and claude_desktop_app.is_running()}
         if target in hashes:
             key_hash = hashes[target]
             if key_hash and key_hash == own_hash:
                 row["connection"] = "yours"
+                if (used_by_app or {}).get(target):
+                    row["last_used"] = _friendly_time(used_by_app[target])
             elif key_hash in account_names_by_hash:
                 row["connection"], row["owner"] = "other", account_names_by_hash[key_hash]
             else:
@@ -237,7 +260,8 @@ def _run_cli(*args: str) -> subprocess.CompletedProcess:
 def install_claude_code_connection(key: str) -> None:
     _run_cli("mcp", "remove", SERVER_NAME, "--scope", "user")  # fine if it wasn't there
     command = server_command()
-    result = _run_cli("mcp", "add", SERVER_NAME, "--scope", "user", "-e", f"{ENV_VAR}={key}", "--", *command)
+    result = _run_cli("mcp", "add", SERVER_NAME, "--scope", "user", "-e", f"{ENV_VAR}={key}",
+                      "-e", f"{APP_ENV_VAR}={CLAUDE_CODE}", "--", *command)
     if result.returncode != 0:
         detail = (result.stderr or result.stdout).strip().splitlines()
         raise InstallError("Claude Code didn't accept the connection"
@@ -278,12 +302,30 @@ def install_claude_desktop_connection(key: str) -> None:
     command = server_command()
 
     def add(servers: dict) -> None:
-        servers[SERVER_NAME] = {"command": command[0], "args": command[1:], "env": {ENV_VAR: key}}
+        servers[SERVER_NAME] = {"command": command[0], "args": command[1:],
+                                "env": {ENV_VAR: key, APP_ENV_VAR: CLAUDE_DESKTOP}}
     _write_desktop_config(add)
 
 
 def remove_claude_desktop_connection() -> None:
     _write_desktop_config(lambda servers: servers.pop(SERVER_NAME, None))
+
+
+def restart_claude_desktop() -> None:
+    """Close Claude Desktop and open it again, so it picks up the connection. It writes its own
+    settings to the same file while it runs, so if our entry got lost, it's put back in between."""
+    entry = _connections().get(CLAUDE_DESKTOP)
+    try:
+        exe = claude_desktop_app.close()
+        if exe is None:
+            raise InstallError("Claude Desktop isn't open. Open it, and it will pick up the connection.")
+        try:
+            if entry is not None and _connections().get(CLAUDE_DESKTOP) != entry:
+                _write_desktop_config(lambda servers: servers.update({SERVER_NAME: entry}))
+        finally:
+            claude_desktop_app.open_again(exe)
+    except claude_desktop_app.RestartError as exc:
+        raise InstallError(str(exc)) from None
 
 
 def install(target: str, key: str) -> None:

@@ -119,10 +119,13 @@ def dashboard(request: Request):
     if request.query_params.get("setup") != "skip" and is_fresh_install() and is_admin(request):
         return RedirectResponse(url="/setup/", status_code=303)
     data = get_dashboard_data()
+    user = getattr(request.state, "user", None)
     return templates.TemplateResponse(
         request, "dashboard.html",
         {"rooms": data["rooms"], "ungrouped": data["ungrouped"], "care_kinds": CARE_EVENT_KINDS,
-         "error": request.query_params.get("error")}
+         "error": request.query_params.get("error"),
+         "assistant_intro": user is not None and is_plugin_active(ASSISTANT_PLUGIN)
+                            and auth_q.show_assistant_intro(user["id"])}
     )
 
 
@@ -206,7 +209,8 @@ def _account_response(request: Request, notice: str | None = None, error: str | 
                      "first_question": assistant_connect.FIRST_QUESTION,
                      # Install on this computer (ADR 0070): what's there now, and whose it is.
                      "install": assistant_install.status(auth_q.assistant_key_owners(),
-                                                         auth_q.get_assistant_key_hash(user["id"])),
+                                                         auth_q.get_assistant_key_hash(user["id"]),
+                                                         auth_q.get_assistant_key_info(user["id"])["used_by_app"]),
                      "remote": not _is_local_request(request)}
     alerts_user = auth_q.get_user_by_id(user["id"]) if guest is not None else None
     phone = None
@@ -339,7 +343,7 @@ def account_install_assistant(request: Request, target: str = Form("")):
     if target not in assistant_install.TARGETS:
         return RedirectResponse(url=f"/account?error={quote('Unknown AI Assistant.')}#assistant", status_code=303)
     old_hash = auth_q.get_assistant_key_hash(user["id"])
-    old_created = auth_q.get_assistant_key_info(user["id"])["created_at"]
+    old_info = auth_q.get_assistant_key_info(user["id"])
     old_holders = [t for t in assistant_install.holding(old_hash) if t != target]
     try:
         key = auth_q.generate_assistant_key(user["id"])
@@ -349,15 +353,44 @@ def account_install_assistant(request: Request, target: str = Form("")):
     try:
         assistant_install.install(target, key)
     except (assistant_install.InstallError, OSError) as exc:
-        auth_q.restore_assistant_key(user["id"], old_hash, old_created)
+        auth_q.restore_assistant_key(user["id"], old_hash, old_info)
         return RedirectResponse(url="/account?error=" + quote(f"Couldn't install for {label}: {exc}") + "#assistant",
                                 status_code=303)
     auth_q.log_audit("assistant_installed", actor_user_id=user["id"], detail=label)
     note = _refresh_note(*assistant_install.refresh(old_holders, key))
     restart = "Start a new Claude Code session" if target == assistant_install.CLAUDE_CODE else \
-        "Quit Claude Desktop completely (from the system tray too) and open it again"
+        "Restart Claude Desktop to finish (see its row below)"
     return RedirectResponse(url="/account?notice=" + quote(f"Installed for {label}. {restart}, then ask: {assistant_connect.FIRST_QUESTION}" + note) + "#assistant",
                             status_code=303)
+
+
+@app.post("/account/assistant/restart-desktop")
+def account_restart_claude_desktop(request: Request):
+    """Close and reopen Claude Desktop so it picks up this account's connection (ADR 0070). Only from
+    the computer it's on: nobody should have their Claude closed from another room."""
+    _assistant_available(request)
+    user = request.state.user
+    problem = None
+    if not _is_local_request(request):
+        problem = "Claude Desktop can only be restarted from the computer running Husbandry Tracker."
+    elif assistant_install.CLAUDE_DESKTOP not in assistant_install.holding(auth_q.get_assistant_key_hash(user["id"])):
+        problem = "Claude Desktop isn't connected with your key. Install it first."
+    else:
+        try:
+            assistant_install.restart_claude_desktop()
+        except (assistant_install.InstallError, OSError) as exc:
+            problem = f"{exc} You can also restart it by hand: see the steps in its row below."
+    if problem:
+        return RedirectResponse(url=f"/account?error={quote(problem)}#assistant", status_code=303)
+    notice = f"Claude Desktop restarted. Open a new chat in it and ask: {assistant_connect.FIRST_QUESTION}"
+    return RedirectResponse(url=f"/account?notice={quote(notice)}#assistant", status_code=303)
+
+
+@app.post("/account/assistant/dismiss-intro")
+def account_dismiss_assistant_intro(request: Request):
+    """The keeper closed the Dashboard's "you can now connect Claude" message."""
+    auth_q.dismiss_assistant_intro(request.state.user["id"])
+    return RedirectResponse(url="/", status_code=303)
 
 
 @app.post("/account/assistant/uninstall")

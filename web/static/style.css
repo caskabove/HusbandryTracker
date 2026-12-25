@@ -1252,6 +1252,8 @@ a.setup-skip-link:hover { color: var(--text); }
     font-weight: 600;
 }
 
+.assistant-intro { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
+
 /* View Data (see CONTEXT.md: View Data; ADR 0021) — a day-columned grid, so its own table needs
    horizontal scroll and a sticky first (row-label) column instead of the plain .admin-table's
    full-width layout. */

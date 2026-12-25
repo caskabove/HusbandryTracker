@@ -154,16 +154,31 @@
                         {% if row.skill is not none %}Skill:
                             {% if row.skill == "current" %}installed &check;{% elif row.skill == "outdated" %}an older version{% elif row.skill == "not ours" %}a different skill has its folder{% else %}not installed{% endif %}.
                         {% endif %}
-                        Connection:
-                            {% if row.connection == "yours" %}installed &check; (you)
-                            {% elif row.connection == "other" %}connected as <strong>{{ row.owner }}</strong>
-                            {% elif row.connection == "stale" %}has an old key that no longer works
-                            {% else %}not installed{% endif %}.
-                        {% if row.key == "claude_desktop" %}<br><span class="help-text">Quit Claude Desktop
-                            completely (from the system tray too) before you click Install, then open it again. That's all it
-                            needs: the skill is optional, so it's fine that Husbandry Assistant isn't in its skills list.</span>
-                            <details><summary>Optional: add the skill to Claude Desktop</summary>
-                            <p class="help-text">{{ assistant.desktop_skill_steps }}</p></details>{% endif %}
+                        {% if row.connection == "yours" and row.last_used %}<strong>Working.</strong> Last used {{ row.last_used }}.
+                        {% elif row.connection == "yours" and not row.tracked %}Connected. Click Reinstall to track whether this app is working.
+                        {% elif row.connection == "yours" and row.key == "claude_desktop" %}<strong>Connected.</strong> Restart Claude Desktop to finish.
+                        {% elif row.connection == "yours" %}<strong>Connected.</strong> Start a new Claude Code session to finish.
+                        {% elif row.connection == "other" %}Connected as <strong>{{ row.owner }}</strong>.
+                        {% elif row.connection == "stale" %}Has an old key that no longer works.
+                        {% else %}Not connected.{% endif %}
+                        {% if row.connection == "yours" and row.tracked and not row.last_used %}
+                        <br><span class="help-text">Then ask it the question below. This can take a few minutes to update.</span>
+                        {% endif %}
+                        {% if row.key == "claude_desktop" and row.connection == "yours" and not row.last_used %}
+                        {% if row.running and not assistant.remote %}
+                        <form method="post" action="/account/assistant/restart-desktop" class="inline-form"
+                              onsubmit="return confirm('Close Claude Desktop and open it again? This interrupts anything Claude is doing there.');">
+                            <button type="submit">Restart Claude Desktop for me</button>
+                        </form>
+                        {% endif %}
+                        <details><summary>Restart it yourself</summary>
+                            <p class="help-text">Closing the window isn't enough. Right-click the Claude icon by the clock
+                            (it may be behind the ^ arrow) and choose Quit. Then open Claude again from the Start menu.</p></details>
+                        {% endif %}
+                        {% if row.key == "claude_desktop" %}
+                        <details><summary>Optional: add the skill to Claude Desktop</summary>
+                            <p class="help-text">It works without the skill, so it's fine that Husbandry Assistant isn't in
+                            its skills list. {{ assistant.desktop_skill_steps }}</p></details>{% endif %}
                         {% endif %}
                     </td>
                     <td>
@@ -184,8 +199,26 @@
                 <button type="submit" class="danger-small">Remove from this computer</button>
             </form>
             {% endif %}
-            <p>Then open a new chat and just ask, in plain words:
-                <strong>"{{ assistant.first_question }}"</strong> There's no command to learn.</p>
+            <h3>How it works</h3>
+            <p>Install connects Claude to your Husbandry Tracker. Then you just talk to it in plain words. There's no
+                command to learn.</p>
+            <p>Claude can look up your records and log care for you. It shows you what it's about to log and waits for
+                your OK. It sees and changes only what your account can.</p>
+            <p><strong>Try it:</strong> open a new chat and paste:</p>
+            <p class="assistant-try"><code>{{ assistant.first_question }}</code>
+                <button type="button" onclick="copyCommand(this)">Copy</button></p>
+            <p><strong>More things to say</strong></p>
+            <ul>
+                <li>"Using Husbandry Tracker, when did I last feed Sam?"</li>
+                <li>"Using Husbandry Tracker, I cleaned the gecko tank this morning."</li>
+                <li>"Using Husbandry Tracker, help me catch up on last week."</li>
+            </ul>
+            <p><strong>Good to know</strong></p>
+            <ul>
+                <li>Claude may ask permission to use Husbandry Tracker. Choose Allow.</li>
+                <li>It works on the computer running Husbandry Tracker, not in Claude on your phone or in a web browser.</li>
+                <li>New entries can take a moment to show on the Dashboard.</li>
+            </ul>
             <h3>Or set it up by hand</h3>
             {% if assistant.new_key %}
             <p class="error-banner">Copy your setup now. The key is in it, and it won't be shown again. Lost it? Make a new key.</p>
@@ -277,5 +310,18 @@
             </form>
         </section>
     </main>
+    <script src="/static/app.js?v={{ asset_version }}"></script>
+    <script>
+        // A link to one card (/account#assistant) scrolls past the message at the top of the page, so
+        // move the message into that card.
+        (function () {
+            const card = location.hash && document.getElementById(location.hash.slice(1));
+            if (!card) return;
+            document.querySelectorAll("main > .notice-banner, main > .error-banner").forEach(function (banner) {
+                card.insertBefore(banner, card.firstChild);
+            });
+            card.scrollIntoView();
+        })();
+    </script>
 </body>
 </html>
