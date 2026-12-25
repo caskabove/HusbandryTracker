@@ -25,7 +25,12 @@ from assistant_keys import ENV_VAR
 SERVER_NAME = "husbandry-tracker"
 SKILL_DIR = APP_ROOT / "plugins" / "husbandry_assistant" / "skill"
 SKILL_FOLDER_NAME = "husbandry-assistant"
-# Claude Desktop keeps uploaded skills in the person's Claude account, so this is always by hand.
+# What to ask first. Naming Husbandry Tracker tells the AI Assistant which tools to use, and unlike
+# /husbandry-assistant (Claude Code only, from the skill) it works in every AI Assistant.
+FIRST_QUESTION = "Using Husbandry Tracker, what's overdue?"
+# Optional: the connection works without the skill, because the MCP server sends the main rules and
+# serves each ability's instructions. Claude Desktop keeps uploaded skills in the person's Claude
+# account, so adding it is always by hand.
 DESKTOP_SKILL_STEPS = (
     "Download the skill bundle below. In Claude Desktop, open Settings, then Capabilities, and turn on "
     "code execution (it may be called \"Create and edit files\"). Then open Customize, then Skills, click "
@@ -52,12 +57,12 @@ def _claude_desktop(key: str) -> dict:
         "key": "claude_desktop",
         "label": "Claude Desktop",
         "steps": [
-            DESKTOP_SKILL_STEPS,
             "In Claude Desktop, open Settings, then Developer, then Edit Config. Paste the setup below "
             "into claude_desktop_config.json. If the file already has an \"mcpServers\" section, add "
             f"just the \"{SERVER_NAME}\" entry inside it.",
             "Quit Claude Desktop completely and open it again.",
-            "Ask it \"what's overdue?\". When it answers, Last used on this page fills in.",
+            f"Open a new chat and ask \"{FIRST_QUESTION}\" When it answers, Last used on this page fills in.",
+            f"Optional: add the skill for extra guidance. It works without it. {DESKTOP_SKILL_STEPS}",
         ],
         "setup_label": "claude_desktop_config.json",
         "setup": json.dumps(config, indent=2),
@@ -75,7 +80,7 @@ def _claude_code(key: str) -> dict:
             "Download the skill bundle below and unzip it into the skills folder in your user folder, "
             f"so you end up with .claude\\skills\\{SKILL_FOLDER_NAME}\\SKILL.md.",
             "Run the command below once, in a Command Prompt.",
-            "Start Claude Code and ask \"what's overdue?\". When it answers, Last used on this page "
+            f"Start Claude Code and ask \"{FIRST_QUESTION}\" When it answers, Last used on this page "
             "fills in.",
         ],
         "setup_label": "Command Prompt",

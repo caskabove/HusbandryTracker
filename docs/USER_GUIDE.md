@@ -514,23 +514,24 @@ Tracker never runs an AI of its own, and nothing is shared until you turn this o
 - **Connecting your assistant:** on your **Account** page, open **Connect Your AI Assistant**.
   The easy way is **Install on this computer**: click **Install** next to Claude Code or Claude
   Desktop. Husbandry Tracker puts the Husbandry Assistant into that AI Assistant on the computer
-  running Husbandry Tracker, with a new key you never need to see. For Claude Code that's
-  everything; start a new session and type `/husbandry-assistant what's overdue?`. For Claude
-  Desktop, quit it completely (from the system tray too) before you click **Install**, then open it
-  again and add the skill by hand. Claude Desktop doesn't use Claude Code's skills folder, so do this
-  even if Claude Code already has the skill:
-  1. Download the **skill bundle** from the Account page.
-  2. In Claude Desktop, open Settings → Capabilities and turn on code execution (it may be called
-     "Create and edit files").
-  3. Open Customize → Skills, click **+** → **Create skill** → **Upload a skill**, and choose the zip.
-     If you see **Plugins** instead of Customize, open it and choose **Add** → **Upload plugin**.
-
-  The panel shows
-  what's installed and as whom; **Remove from this computer** takes it out again.
+  running Husbandry Tracker, with a new key you never need to see. Quit Claude Desktop completely
+  (from the system tray too) before you click its **Install**, then open it again. For Claude Code,
+  start a new session. Then just ask, in plain words: "Using Husbandry Tracker, what's overdue?"
+  There's no command to learn. The panel shows what's installed and as whom; **Remove from this
+  computer** takes it out again.
+  - **Claude Code shortcut:** you can also type `/husbandry-assistant what's overdue?`. The command
+    comes from the skill, so it doesn't work in Claude Desktop unless you add the skill there.
   - **By hand instead:** click **Make an Assistant Key** to get each AI Assistant's setup to
     paste, with your key in it, plus short steps. Copy it straight away: the key is shown only
     that once. When unzipping the skill bundle for Claude Code, make sure you end up with
     `.claude\skills\husbandry-assistant\SKILL.md` and not an extra folder in between.
+  - **Adding the skill to Claude Desktop (optional):** it works without the skill, which only gives
+    extra guidance. Claude Desktop doesn't use Claude Code's skills folder, so add it by hand:
+    1. Download the **skill bundle** from the Account page.
+    2. In Claude Desktop, open Settings → Capabilities and turn on code execution (it may be called
+       "Create and edit files").
+    3. Open Customize → Skills, click **+** → **Create skill** → **Upload a skill**, and choose the
+       zip. If you see **Plugins** instead of Customize, open it and choose **Add** → **Upload plugin**.
 
   Once your assistant has answered a question, **Last used** on the Account page fills in, so you
   know it's connected.

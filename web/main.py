@@ -203,6 +203,7 @@ def _account_response(request: Request, notice: str | None = None, error: str | 
                      "vendors": assistant_connect.vendors(new_assistant_key) if new_assistant_key else None,
                      "new_key": new_assistant_key,
                      "desktop_skill_steps": assistant_connect.DESKTOP_SKILL_STEPS,
+                     "first_question": assistant_connect.FIRST_QUESTION,
                      # Install on this computer (ADR 0070): what's there now, and whose it is.
                      "install": assistant_install.status(auth_q.assistant_key_owners(),
                                                          auth_q.get_assistant_key_hash(user["id"])),
@@ -355,7 +356,7 @@ def account_install_assistant(request: Request, target: str = Form("")):
     note = _refresh_note(*assistant_install.refresh(old_holders, key))
     restart = "Start a new Claude Code session" if target == assistant_install.CLAUDE_CODE else \
         "Quit Claude Desktop completely (from the system tray too) and open it again"
-    return RedirectResponse(url="/account?notice=" + quote(f"Installed for {label}. {restart}, then ask what's overdue." + note) + "#assistant",
+    return RedirectResponse(url="/account?notice=" + quote(f"Installed for {label}. {restart}, then ask: {assistant_connect.FIRST_QUESTION}" + note) + "#assistant",
                             status_code=303)
 
 

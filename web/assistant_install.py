@@ -9,7 +9,7 @@ Remove, and it touches only what's Husbandry Tracker's own:
   and the "husbandry-tracker" server, registered with Claude Code's own `claude mcp` command.
 - Claude Desktop: the "husbandry-tracker" entry in claude_desktop_config.json. Every other entry is
   kept, a backup is saved first, and a file that isn't valid JSON is left alone. Claude Desktop
-  keeps uploaded skills in the person's Claude account, so its skill upload stays a manual step.
+  keeps uploaded skills in the person's Claude account, so its skill upload stays manual (and optional).
 
 Each connection is matched to an account by the hash of the key in it, so the page can say whose
 it is, and a key rotation can carry the new key to every connection that held the old one.

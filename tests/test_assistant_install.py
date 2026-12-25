@@ -108,9 +108,10 @@ def test_a_claude_data_folder_without_a_store_package_is_found(_no_real_ai_assis
     assert ai.claude_desktop_config_file() == folder / "claude_desktop_config.json"
 
 
-def test_the_account_page_says_how_to_add_the_skill_to_claude_desktop(accounts, store_desktop):
+def test_the_account_page_says_the_desktop_skill_is_optional_and_what_to_ask(accounts, store_desktop):
     page = _client("bob").get("/account").text
-    assert "even if Claude Code already" in page and "Upload a skill" in page
+    assert "the skill is optional" in page and "Upload a skill" in page
+    assert "Using Husbandry Tracker, what&#39;s overdue?" in page and "/husbandry-assistant" not in page
 
 
 def test_the_classic_claude_desktop_is_found(_no_real_ai_assistants):

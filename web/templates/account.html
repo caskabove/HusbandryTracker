@@ -160,8 +160,10 @@
                             {% elif row.connection == "stale" %}has an old key that no longer works
                             {% else %}not installed{% endif %}.
                         {% if row.key == "claude_desktop" %}<br><span class="help-text">Quit Claude Desktop
-                            completely before you click Install. Its skill is added by hand, even if Claude Code already
-                            has it. {{ assistant.desktop_skill_steps }}</span>{% endif %}
+                            completely (from the system tray too) before you click Install, then open it again. That's all it
+                            needs: the skill is optional, so it's fine that Husbandry Assistant isn't in its skills list.</span>
+                            <details><summary>Optional: add the skill to Claude Desktop</summary>
+                            <p class="help-text">{{ assistant.desktop_skill_steps }}</p></details>{% endif %}
                         {% endif %}
                     </td>
                     <td>
@@ -182,6 +184,8 @@
                 <button type="submit" class="danger-small">Remove from this computer</button>
             </form>
             {% endif %}
+            <p>Then open a new chat and just ask, in plain words:
+                <strong>"{{ assistant.first_question }}"</strong> There's no command to learn.</p>
             <h3>Or set it up by hand</h3>
             {% if assistant.new_key %}
             <p class="error-banner">Copy your setup now. The key is in it, and it won't be shown again. Lost it? Make a new key.</p>

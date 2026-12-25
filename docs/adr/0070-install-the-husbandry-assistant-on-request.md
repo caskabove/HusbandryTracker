@@ -26,7 +26,10 @@ Connect Your AI Assistant panel gets an **Install** button for each AI Assistant
     panel still said "installed". None of these locations are from Anthropic's docs, so a future
     version can move the file again.
   - Claude Desktop keeps uploaded skills in the person's Claude account, not on disk, so its skill
-    upload stays a manual step, and the panel says so.
+    upload stays manual. *Amended 2026-12-25:* it's also optional. The connection answered from real
+    records without the skill, because the MCP server sends the main rules and serves each ability's
+    instructions. The panel gives one plain question to ask instead of `/husbandry-assistant`, which
+    exists only where the skill does.
 - **The computer running Husbandry Tracker.** The MCP server reads this install's Registry, so it
   can only work there. From another device, the panel says the install goes on that computer.
 - **A fresh key, never shown.** The key exists in plain text only when it's made (ADR 0069), so
