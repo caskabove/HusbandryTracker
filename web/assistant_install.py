@@ -9,7 +9,7 @@ Remove, and it touches only what's Husbandry Tracker's own:
   and the "husbandry-tracker" server, registered with Claude Code's own `claude mcp` command.
 - Claude Desktop: the "husbandry-tracker" entry in claude_desktop_config.json. Every other entry is
   kept, a backup is saved first, and a file that isn't valid JSON is left alone. Claude Desktop
-  keeps uploaded skills in the person's Claude account, so its skill upload stays a manual step.
+  keeps uploaded skills in the person's Claude account, so its skill upload stays manual (and optional).
 
 Each connection is matched to an account by the hash of the key in it, so the page can say whose
 it is, and a key rotation can carry the new key to every connection that held the old one.
@@ -72,7 +72,7 @@ def claude_cli() -> str | None:
 
 
 def _store_package() -> Path | None:
-    """The Microsoft Store build of Claude Desktop keeps its settings inside its package folder."""
+    """The Microsoft Store build of Claude Desktop's package folder, where older versions keep their settings."""
     packages = _local_app_data() / "Packages"
     if packages.is_dir():
         for package in sorted(packages.glob("Claude_*")):
@@ -81,11 +81,29 @@ def _store_package() -> Path | None:
     return None
 
 
+def _claude_data_folder(package: Path | None) -> Path | None:
+    """Newer versions of Claude Desktop keep their settings in %LOCALAPPDATA%\\Claude-Data\\claude_<id>,
+    named after the Store package. The installed package's own folder wins over any other."""
+    root = _local_app_data() / "Claude-Data"
+    if package is not None and (root / package.name.lower()).is_dir():
+        return root / package.name.lower()
+    if root.is_dir():
+        for folder in sorted(root.glob("claude_*")):
+            if folder.is_dir():
+                return folder
+    return None
+
+
 def claude_desktop_config_file() -> Path | None:
     """claude_desktop_config.json for the Claude Desktop installed here, or None if there isn't one.
-    An existing file wins; otherwise the Store build's location if that's what's installed."""
+    A Claude-Data folder wins even if it has no config yet: once Claude Desktop has moved there it no
+    longer reads the older locations, though their files can still be around. Otherwise an existing
+    file wins, then the Store build's older location if that's what's installed."""
     classic = _app_data() / "Claude" / "claude_desktop_config.json"
     package = _store_package()
+    data_folder = _claude_data_folder(package)
+    if data_folder is not None:
+        return data_folder / "claude_desktop_config.json"
     store = package / "LocalCache" / "Roaming" / "Claude" / "claude_desktop_config.json" if package else None
     for path in (store, classic):
         if path is not None and path.exists():

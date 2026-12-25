@@ -84,6 +84,36 @@ def test_the_store_build_of_claude_desktop_is_found(store_desktop):
     assert ai.claude_desktop_config_file() == store_desktop
 
 
+def test_the_claude_data_folder_wins_over_a_leftover_older_config(accounts, store_desktop, _no_real_ai_assistants):
+    """Newer Claude Desktops read only Claude-Data, but the older file can still be there."""
+    store_desktop.parent.mkdir(parents=True)
+    leftover = json.dumps({"mcpServers": {"husbandry-tracker": {"env": {ENV_VAR: "old"}}}})
+    store_desktop.write_text(leftover, encoding="utf-8")
+    root = _no_real_ai_assistants / "AppData" / "Local" / "Claude-Data"
+    (root / "claude_another").mkdir(parents=True)
+    folder = root / "claude_pzs8sxrjxfjjc"  # the installed package's own folder
+    folder.mkdir()
+    assert ai.connection_key_hashes() == {}  # the leftover doesn't count as installed
+    config = folder / "claude_desktop_config.json"
+    config.write_text(json.dumps({"preferences": {"a": 1}}), encoding="utf-8")
+    _client("bob").post("/account/assistant/install", data={"target": "claude_desktop"})
+    assert hash_key(_desktop_key(config)) == authq.get_assistant_key_hash(accounts["bob"])
+    assert json.loads(config.read_text(encoding="utf-8"))["preferences"] == {"a": 1}
+    assert store_desktop.read_text(encoding="utf-8") == leftover
+
+
+def test_a_claude_data_folder_without_a_store_package_is_found(_no_real_ai_assistants):
+    folder = _no_real_ai_assistants / "AppData" / "Local" / "Claude-Data" / "claude_abc"
+    folder.mkdir(parents=True)
+    assert ai.claude_desktop_config_file() == folder / "claude_desktop_config.json"
+
+
+def test_the_account_page_says_the_desktop_skill_is_optional_and_what_to_ask(accounts, store_desktop):
+    page = _client("bob").get("/account").text
+    assert "the skill is optional" in page and "Upload a skill" in page
+    assert "Using Husbandry Tracker, what&#39;s overdue?" in page and "/husbandry-assistant" not in page
+
+
 def test_the_classic_claude_desktop_is_found(_no_real_ai_assistants):
     (_no_real_ai_assistants / "AppData" / "Local" / "AnthropicClaude").mkdir(parents=True)
     assert ai.claude_desktop_config_file() == (
